@@ -52,6 +52,14 @@ class Shoe {
   totalCards() {
     return this._total;
   }
+
+  numDecks() {
+    return this._numDecks;
+  }
+
+  reshuffleThreshold() {
+    return this._reshuffleThreshold;
+  }
 }
 
 module.exports = { Shoe };
