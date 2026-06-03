@@ -6,6 +6,7 @@ class Shoe {
     this._reshuffleThreshold = reshuffleThreshold;
     this._total = numDecks * 52;
     this._cards = [];
+    this._discardPile = [];
     this._dealtCount = 0;
     this._buildShoe();
   }
@@ -17,6 +18,8 @@ class Shoe {
   }
 
   shuffle() {
+    this._cards = [...this._cards, ...this._discardPile];
+    this._discardPile = [];
     for (let i = this._cards.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [this._cards[i], this._cards[j]] = [this._cards[j], this._cards[i]];
@@ -31,7 +34,11 @@ class Shoe {
   }
 
   returnCards(cards) {
-    this._cards.unshift(...cards);
+    this._discardPile.push(...cards);
+  }
+
+  discardCount() {
+    return this._discardPile.length;
   }
 
   needsReshuffle() {

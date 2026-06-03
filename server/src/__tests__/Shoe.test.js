@@ -12,9 +12,14 @@ describe('Shoe (6 decks, default threshold 0.75)', () => {
     expect(shoe.totalCards()).toBe(312);
   });
 
-  test('shuffle() does not change card count', () => {
+  test('discard pile is empty after construction', () => {
+    expect(shoe.discardCount()).toBe(0);
+  });
+
+  test('shuffle() does not change total card count (shoe + discard)', () => {
     shoe.shuffle();
     expect(shoe.cardsRemaining()).toBe(312);
+    expect(shoe.discardCount()).toBe(0);
   });
 
   test('deal() reduces cardsRemaining by 1', () => {
@@ -29,12 +34,13 @@ describe('Shoe (6 decks, default threshold 0.75)', () => {
     expect(card.rank).toBeDefined();
   });
 
-  test('returnCards() restores count', () => {
+  test('returnCards() puts cards into the discard pile, not back into the shoe', () => {
     const card1 = shoe.deal();
     const card2 = shoe.deal();
     expect(shoe.cardsRemaining()).toBe(310);
     shoe.returnCards([card1, card2]);
-    expect(shoe.cardsRemaining()).toBe(312);
+    expect(shoe.cardsRemaining()).toBe(310); // shoe unchanged
+    expect(shoe.discardCount()).toBe(2);     // discard grew
   });
 
   test('needsReshuffle() is false on a fresh shoe', () => {
@@ -51,10 +57,21 @@ describe('Shoe (6 decks, default threshold 0.75)', () => {
     expect(shoe.needsReshuffle()).toBe(true);
   });
 
+  test('shuffle() incorporates discard pile back into the shoe', () => {
+    const card1 = shoe.deal();
+    const card2 = shoe.deal();
+    shoe.returnCards([card1, card2]);
+    expect(shoe.cardsRemaining()).toBe(310);
+    expect(shoe.discardCount()).toBe(2);
+
+    shoe.shuffle();
+    expect(shoe.cardsRemaining()).toBe(312); // discard merged back in
+    expect(shoe.discardCount()).toBe(0);
+  });
+
   test('shuffle() resets dealtCount so needsReshuffle() becomes false', () => {
     for (let i = 0; i < 234; i++) shoe.deal();
     expect(shoe.needsReshuffle()).toBe(true);
-    shoe.returnCards([]);
     shoe.shuffle();
     expect(shoe.needsReshuffle()).toBe(false);
   });
@@ -90,5 +107,24 @@ describe('Shoe with custom config', () => {
     expect(shoe.needsReshuffle()).toBe(false);
     shoe.deal();
     expect(shoe.needsReshuffle()).toBe(true);
+  });
+});
+
+describe('Shoe discard pile — multi-round scenario', () => {
+  test('cards accumulate in discard pile across rounds and are all restored on shuffle', () => {
+    const shoe = new Shoe(1, 0.75); // 52-card shoe
+    const round1Cards = [shoe.deal(), shoe.deal(), shoe.deal(), shoe.deal()];
+    shoe.returnCards(round1Cards);
+    expect(shoe.cardsRemaining()).toBe(48);
+    expect(shoe.discardCount()).toBe(4);
+
+    const round2Cards = [shoe.deal(), shoe.deal()];
+    shoe.returnCards(round2Cards);
+    expect(shoe.cardsRemaining()).toBe(46);
+    expect(shoe.discardCount()).toBe(6);
+
+    shoe.shuffle();
+    expect(shoe.cardsRemaining()).toBe(52); // all 52 back together
+    expect(shoe.discardCount()).toBe(0);
   });
 });
