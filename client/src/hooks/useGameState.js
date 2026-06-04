@@ -1,34 +1,37 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useWebSocket } from './useWebSocket';
 
 const WS_URL = 'ws://localhost:8080';
 
 export function useGameState() {
-  const { lastMessage, connected, sendMessage } = useWebSocket(WS_URL);
+  const { connected, sendMessage, setListener } = useWebSocket(WS_URL);
   const [screen, setScreen] = useState('join');
   const [gameState, setGameState] = useState(null);
   const [roundResult, setRoundResult] = useState(null);
   const [reshuffled, setReshuffled] = useState(false);
+  const reshuffleTimer = useRef(null);
 
   useEffect(() => {
-    if (!lastMessage) return;
-    switch (lastMessage.event) {
-    case 'JOINED':
-      setScreen('game');
-      break;
-    case 'GAME_STATE':
-      setGameState(lastMessage.payload);
-      if (lastMessage.payload.phase !== 'ENDED') setRoundResult(null);
-      break;
-    case 'ROUND_RESULT':
-      setRoundResult(lastMessage.payload);
-      break;
-    case 'SHOE_RESHUFFLED':
-      setReshuffled(true);
-      setTimeout(() => setReshuffled(false), 3000);
-      break;
-    }
-  }, [lastMessage]);
+    setListener((msg) => {
+      switch (msg.event) {
+      case 'JOINED':
+        setScreen('game');
+        break;
+      case 'GAME_STATE':
+        setGameState(msg.payload);
+        if (msg.payload.phase !== 'ENDED') setRoundResult(null);
+        break;
+      case 'ROUND_RESULT':
+        setRoundResult(msg.payload);
+        break;
+      case 'SHOE_RESHUFFLED':
+        setReshuffled(true);
+        clearTimeout(reshuffleTimer.current);
+        reshuffleTimer.current = setTimeout(() => setReshuffled(false), 3000);
+        break;
+      }
+    });
+  }, [setListener]);
 
   return {
     screen,

@@ -1,9 +1,9 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 
 export function useWebSocket(url) {
-  const [lastMessage, setLastMessage] = useState(null);
   const [connected, setConnected] = useState(false);
   const wsRef = useRef(null);
+  const listenerRef = useRef(null);
   const reconnectTimer = useRef(null);
 
   const connect = useCallback(() => {
@@ -14,7 +14,8 @@ export function useWebSocket(url) {
 
     socket.onmessage = (e) => {
       try {
-        setLastMessage(JSON.parse(e.data));
+        const msg = JSON.parse(e.data);
+        listenerRef.current?.(msg);
       } catch (_err) {
         // ignore non-JSON frames
       }
@@ -40,5 +41,9 @@ export function useWebSocket(url) {
     }
   }, []);
 
-  return { lastMessage, connected, sendMessage };
+  const setListener = useCallback((fn) => {
+    listenerRef.current = fn;
+  }, []);
+
+  return { connected, sendMessage, setListener };
 }
