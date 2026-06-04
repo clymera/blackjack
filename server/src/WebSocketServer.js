@@ -36,12 +36,10 @@ class WebSocketServer {
     const payload = msg.payload || {};
 
     switch (msg.event) {
-    case 'JOIN':
-      return this._handleJoin(socket, payload);
-    case 'HIT':
-      return this._handleHit(socket);
-    case 'STAND':
-      return this._handleStand(socket);
+    case 'JOIN':      return this._handleJoin(socket, payload);
+    case 'HIT':       return this._handleHit(socket);
+    case 'STAND':     return this._handleStand(socket);
+    case 'NEW_ROUND': return this._handleNewRound(socket);
     default:
       return this._sendError(socket, `Unknown event: "${msg.event}".`);
     }
@@ -54,18 +52,15 @@ class WebSocketServer {
 
     const player = new Player(name.trim());
     const dealer = new Dealer();
-    const ruleSet = new GameRuleSet({
-      numDecks: this._shoe.numDecks(),
-      reshuffleThreshold: this._shoe.reshuffleThreshold(),
-    });
-    const round = new GameRound({ shoe: this._shoe, player, dealer, ruleSet });
+    const round = this._createRound(player, dealer);
+    const session = { player, dealer, round };
 
-    this._sessionManager.add(socket, { player, dealer, round });
+    this._sessionManager.add(socket, session);
 
-    this._send(socket, 'JOINED', {
-      name: player.name,
-      shoeInfo: this._shoeInfo(),
-    });
+    round.start();
+
+    this._send(socket, 'JOINED', { name: player.name, shoeInfo: this._shoeInfo() });
+    this._sendStateOrResult(socket, session);
   }
 
   _handleHit(socket) {
@@ -74,8 +69,12 @@ class WebSocketServer {
     if (session.round.phase !== RoundPhase.PLAYING) {
       return this._sendError(socket, 'No active round.');
     }
+
     session.round.playerHit();
     this._send(socket, 'GAME_STATE', this._gameState(session));
+    if (session.round.phase === RoundPhase.ENDED) {
+      this._sendRoundResult(socket, session);
+    }
   }
 
   _handleStand(socket) {
@@ -84,11 +83,61 @@ class WebSocketServer {
     if (session.round.phase !== RoundPhase.PLAYING) {
       return this._sendError(socket, 'No active round.');
     }
+
     session.round.playerStand();
     this._send(socket, 'GAME_STATE', this._gameState(session));
+    this._sendRoundResult(socket, session);
+  }
+
+  _handleNewRound(socket) {
+    const session = this._sessionManager.get(socket);
+    if (!session) return this._sendError(socket, 'Not in a game. Send JOIN first.');
+    if (session.round.phase !== RoundPhase.ENDED) {
+      return this._sendError(socket, 'Current round is still in progress.');
+    }
+
+    session.player.reset();
+    session.dealer.reset();
+    session.round = this._createRound(session.player, session.dealer);
+
+    if (this._shoe.needsReshuffle()) {
+      this._shoe.shuffle();
+      this._send(socket, 'SHOE_RESHUFFLED', { cardsRemaining: this._shoe.totalCards() });
+    }
+
+    session.round.start();
+    this._sendStateOrResult(socket, session);
+  }
+
+  _sendStateOrResult(socket, session) {
+    this._send(socket, 'GAME_STATE', this._gameState(session));
+    if (session.round.phase === RoundPhase.ENDED) {
+      this._sendRoundResult(socket, session);
+    }
+  }
+
+  _sendRoundResult(socket, { player, dealer, round }) {
+    this._send(socket, 'ROUND_RESULT', {
+      outcome: round.outcome,
+      playerScore: player.hand.getScore(),
+      dealerScore: dealer.hand.getScore(),
+      playerHand: player.hand.getCards().map(c => ({ suit: c.suit, rank: c.rank })),
+      dealerHand: dealer.hand.getCards().map(c => ({ suit: c.suit, rank: c.rank })),
+    });
+  }
+
+  _createRound(player, dealer) {
+    const ruleSet = new GameRuleSet({
+      numDecks: this._shoe.numDecks(),
+      reshuffleThreshold: this._shoe.reshuffleThreshold(),
+    });
+    return new GameRound({ shoe: this._shoe, player, dealer, ruleSet });
   }
 
   _gameState({ player, dealer, round }) {
+    const isEnded = round.phase === RoundPhase.ENDED;
+    const dealerCards = dealer.hand.getCards();
+
     return {
       player: {
         name: player.name,
@@ -97,8 +146,12 @@ class WebSocketServer {
         status: player.status,
       },
       dealer: {
-        cards: dealer.hand.getCards().map(c => ({ suit: c.suit, rank: c.rank })),
-        score: dealer.hand.getScore(),
+        cards: dealerCards.map((c, i) =>
+          !isEnded && i === 1 ? { hidden: true } : { suit: c.suit, rank: c.rank }
+        ),
+        score: isEnded
+          ? dealer.hand.getScore()
+          : (dealerCards[0] ? dealerCards[0].getValue() : 0),
       },
       phase: round.phase,
       outcome: round.outcome,
