@@ -9,6 +9,7 @@ class Shoe {
     this._discardPile = [];
     this._dealtCount = 0;
     this._buildShoe();
+    this.shuffle();
   }
 
   _buildShoe() {
