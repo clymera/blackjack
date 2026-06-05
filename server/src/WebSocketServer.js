@@ -2,11 +2,11 @@ const ws = require('ws');
 const { Player } = require('./domain/Player');
 const { Dealer } = require('./domain/Dealer');
 const { GameRound, RoundPhase } = require('./domain/GameRound');
-const { GameRuleSet } = require('./domain/GameRuleSet');
 
 class WebSocketServer {
-  constructor({ httpServer, shoe, sessionManager }) {
+  constructor({ httpServer, shoe, ruleSet, sessionManager }) {
     this._shoe = shoe;
+    this._ruleSet = ruleSet;
     this._sessionManager = sessionManager;
     this._wss = new ws.WebSocketServer({ server: httpServer });
     this._wss.on('connection', (socket) => this._onConnection(socket));
@@ -51,7 +51,7 @@ class WebSocketServer {
     }
 
     const player = new Player(name.trim());
-    const dealer = new Dealer();
+    const dealer = new Dealer(this._ruleSet);
     const round = this._createRound(player, dealer);
     const session = { player, dealer, round };
 
@@ -127,11 +127,7 @@ class WebSocketServer {
   }
 
   _createRound(player, dealer) {
-    const ruleSet = new GameRuleSet({
-      numDecks: this._shoe.numDecks(),
-      reshuffleThreshold: this._shoe.reshuffleThreshold(),
-    });
-    return new GameRound({ shoe: this._shoe, player, dealer, ruleSet });
+    return new GameRound({ shoe: this._shoe, player, dealer, ruleSet: this._ruleSet });
   }
 
   _gameState({ player, dealer, round }) {

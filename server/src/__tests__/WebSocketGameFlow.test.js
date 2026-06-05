@@ -1,6 +1,7 @@
 const http = require('http');
 const ws = require('ws');
 const { Card } = require('../domain/Card');
+const { GameRuleSet } = require('../domain/GameRuleSet');
 const { SessionManager } = require('../SessionManager');
 const { WebSocketServer } = require('../WebSocketServer');
 
@@ -39,8 +40,9 @@ function makeStackedShoe(cards, { threshold = 0.75 } = {}) {
 function startServer(shoe) {
   return new Promise((resolve) => {
     const httpServer = http.createServer();
+    const ruleSet = new GameRuleSet();
     const sessionManager = new SessionManager();
-    new WebSocketServer({ httpServer, shoe, sessionManager });
+    new WebSocketServer({ httpServer, shoe, ruleSet, sessionManager });
     httpServer.listen(0, () => {
       resolve({ httpServer, port: httpServer.address().port });
     });

@@ -22,8 +22,8 @@ function makeStackedShoe(cards) {
 function makeRound(cards) {
   const shoe = makeStackedShoe(cards);
   const player = new Player('Alice');
-  const dealer = new Dealer();
   const ruleSet = new GameRuleSet();
+  const dealer = new Dealer(ruleSet);
   const round = new GameRound({ shoe, player, dealer, ruleSet });
   return { round, shoe, player, dealer };
 }

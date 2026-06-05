@@ -1,6 +1,7 @@
 const http = require('http');
 const ws = require('ws');
 const { Shoe } = require('../domain/Shoe');
+const { GameRuleSet } = require('../domain/GameRuleSet');
 const { SessionManager } = require('../SessionManager');
 const { WebSocketServer } = require('../WebSocketServer');
 
@@ -39,9 +40,10 @@ function closeClient(client) {
 function startServer(numDecks = 6) {
   return new Promise((resolve) => {
     const httpServer = http.createServer();
-    const shoe = new Shoe(numDecks, 0.75);
+    const ruleSet = new GameRuleSet({ numDecks, reshuffleThreshold: 0.75 });
+    const shoe = new Shoe(ruleSet.numDecks, ruleSet.reshuffleThreshold);
     const sessionManager = new SessionManager();
-    new WebSocketServer({ httpServer, shoe, sessionManager });
+    new WebSocketServer({ httpServer, shoe, ruleSet, sessionManager });
     httpServer.listen(0, () => {
       const port = httpServer.address().port;
       resolve({ httpServer, shoe, sessionManager, port });
