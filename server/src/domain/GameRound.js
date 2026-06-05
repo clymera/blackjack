@@ -15,6 +15,7 @@ class GameRound {
     this._outcome = null;
     this._phase = RoundPhase.READY;
     this._dealtCards = [];
+    this._actionLog = [];
   }
 
   start() {
@@ -49,6 +50,7 @@ class GameRound {
     if (this._phase !== RoundPhase.PLAYING) throw new Error('Not in playing phase');
     if (this._player.status !== PlayerStatus.PLAYING) throw new Error('Player is not active');
 
+    this._logAction('hit');
     this._dealTo(this._player);
 
     if (this._player.hand.isBust()) {
@@ -63,6 +65,7 @@ class GameRound {
   playerStand() {
     if (this._phase !== RoundPhase.PLAYING) throw new Error('Not in playing phase');
 
+    this._logAction('stand');
     this._player.status = PlayerStatus.STANDING;
     this._runDealerTurn();
     this._determineOutcome();
@@ -102,6 +105,21 @@ class GameRound {
     this._phase = RoundPhase.ENDED;
     this._shoe.returnCards(this._dealtCards);
     this._dealtCards = [];
+  }
+
+  _logAction(action) {
+    const dealerCards = this._dealer.hand.getCards();
+    this._actionLog.push({
+      action,
+      playerCards: this._player.hand.getCards().map(c => ({ suit: c.suit, rank: c.rank })),
+      dealerUpCard: dealerCards.length > 0
+        ? { suit: dealerCards[0].suit, rank: dealerCards[0].rank }
+        : null,
+    });
+  }
+
+  getActionLog() {
+    return [...this._actionLog];
   }
 
   get outcome() {

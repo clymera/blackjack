@@ -51,6 +51,7 @@ function startServer(numDecks = 6) {
   });
 }
 
+
 function stopServer(httpServer) {
   return new Promise((resolve) => httpServer.close(resolve));
 }
@@ -139,6 +140,65 @@ describe('WebSocketServer — message validation', () => {
   test('STAND without JOIN returns ERROR', async () => {
     const client = await openClient(port);
     action(client, 'STAND');
+    const msg = await nextMsg(client);
+    expect(msg.event).toBe('ERROR');
+    await closeClient(client);
+  });
+});
+
+// Collects `count` messages with a single chained listener so no message is missed
+// when multiple messages arrive in the same TCP chunk.
+function collectMsgs(client, count) {
+  const msgs = [];
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('timeout collecting messages')), 3000);
+    function onMsg(data) {
+      msgs.push(JSON.parse(data));
+      if (msgs.length === count) { clearTimeout(t); resolve(msgs); }
+      else client.once('message', onMsg);
+    }
+    client.once('message', onMsg);
+  });
+}
+
+// Joins and ensures we end up in a PLAYING state (handles rare blackjack on initial deal).
+async function joinAndPlay(client, name) {
+  action(client, 'JOIN', { name });
+  let [, gs] = await collectMsgs(client, 2); // JOINED + GAME_STATE
+  while (gs.payload.phase === 'ENDED') {
+    [gs] = await collectMsgs(client, 1); // ROUND_RESULT
+    action(client, 'NEW_ROUND');
+    [gs] = await collectMsgs(client, 1); // fresh GAME_STATE
+  }
+  return gs;
+}
+
+describe('WebSocketServer — HINT_REQUEST', () => {
+  let httpServer, port;
+
+  beforeAll(async () => {
+    ({ httpServer, port } = await startServer());
+  });
+
+  afterAll(() => stopServer(httpServer));
+
+  test('HINT_REQUEST returns HINT_RESPONSE with action and reasoning', async () => {
+    const client = await openClient(port);
+    await joinAndPlay(client, 'Dave');
+
+    action(client, 'HINT_REQUEST');
+    const msg = await nextMsg(client);
+
+    expect(msg.event).toBe('HINT_RESPONSE');
+    expect(['hit', 'stand', 'double', 'split']).toContain(msg.payload.action);
+    expect(typeof msg.payload.reasoning).toBe('string');
+    expect(msg.payload.reasoning.length).toBeGreaterThan(0);
+    await closeClient(client);
+  });
+
+  test('HINT_REQUEST without JOIN returns ERROR', async () => {
+    const client = await openClient(port);
+    action(client, 'HINT_REQUEST');
     const msg = await nextMsg(client);
     expect(msg.event).toBe('ERROR');
     await closeClient(client);

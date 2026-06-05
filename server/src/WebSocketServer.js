@@ -2,12 +2,14 @@ const ws = require('ws');
 const { Player } = require('./domain/Player');
 const { Dealer } = require('./domain/Dealer');
 const { GameRound, RoundPhase } = require('./domain/GameRound');
+const { BasicStrategyAdvisor } = require('./domain/BasicStrategyAdvisor');
 
 class WebSocketServer {
   constructor({ httpServer, shoe, ruleSet, sessionManager }) {
     this._shoe = shoe;
     this._ruleSet = ruleSet;
     this._sessionManager = sessionManager;
+    this._advisor = new BasicStrategyAdvisor();
     this._wss = new ws.WebSocketServer({ server: httpServer });
     this._wss.on('connection', (socket) => this._onConnection(socket));
   }
@@ -39,7 +41,8 @@ class WebSocketServer {
     case 'JOIN':      return this._handleJoin(socket, payload);
     case 'HIT':       return this._handleHit(socket);
     case 'STAND':     return this._handleStand(socket);
-    case 'NEW_ROUND': return this._handleNewRound(socket);
+    case 'NEW_ROUND':     return this._handleNewRound(socket);
+    case 'HINT_REQUEST':  return this._handleHintRequest(socket);
     default:
       return this._sendError(socket, `Unknown event: "${msg.event}".`);
     }
@@ -107,6 +110,37 @@ class WebSocketServer {
 
     session.round.start();
     this._sendStateOrResult(socket, session);
+  }
+
+  _handleHintRequest(socket) {
+    const session = this._sessionManager.get(socket);
+    if (!session) return this._sendError(socket, 'Not in a game. Send JOIN first.');
+    if (session.round.phase !== RoundPhase.PLAYING) {
+      return this._sendError(socket, 'No active round.');
+    }
+
+    const { player, dealer } = session;
+    const dealerUpCard = dealer.hand.getCards()[0];
+    if (!dealerUpCard) return this._sendError(socket, 'Dealer has no visible card.');
+
+    const action = this._advisor.getRecommendation(player.hand, dealerUpCard);
+    const reasoning = this._buildReasoning(player.hand, dealerUpCard, action);
+
+    this._send(socket, 'HINT_RESPONSE', { action, reasoning });
+  }
+
+  _buildReasoning(playerHand, dealerUpCard, action) {
+    const score = playerHand.getScore();
+    const soft = playerHand.isSoft();
+    const cards = playerHand.getCards();
+    const isPair = cards.length === 2 && cards[0].getValue() === cards[1].getValue();
+
+    const handDesc = isPair
+      ? `pair of ${cards[0].rank}s`
+      : `${soft ? 'soft' : 'hard'} ${score}`;
+
+    const labels = { hit: 'Hit', stand: 'Stand', double: 'Double', split: 'Split' };
+    return `${labels[action]} — ${handDesc} vs dealer ${dealerUpCard.rank}`;
   }
 
   _sendStateOrResult(socket, session) {
