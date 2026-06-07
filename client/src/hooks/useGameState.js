@@ -9,6 +9,7 @@ export function useGameState() {
   const [gameState, setGameState] = useState(null);
   const [roundResult, setRoundResult] = useState(null);
   const [reshuffled, setReshuffled] = useState(false);
+  const [hint, setHint] = useState(null);
   const reshuffleTimer = useRef(null);
 
   useEffect(() => {
@@ -19,10 +20,15 @@ export function useGameState() {
         break;
       case 'GAME_STATE':
         setGameState(msg.payload);
+        setHint(null);
         if (msg.payload.phase !== 'ENDED') setRoundResult(null);
         break;
       case 'ROUND_RESULT':
         setRoundResult(msg.payload);
+        setHint(null);
+        break;
+      case 'HINT_RESPONSE':
+        setHint(msg.payload);
         break;
       case 'SHOE_RESHUFFLED':
         setReshuffled(true);
@@ -39,9 +45,11 @@ export function useGameState() {
     gameState,
     roundResult,
     reshuffled,
+    hint,
     join: (name) => sendMessage('JOIN', { name }),
-    hit: () => sendMessage('HIT'),
-    stand: () => sendMessage('STAND'),
-    newRound: () => { setRoundResult(null); sendMessage('NEW_ROUND'); },
+    hit: () => { setHint(null); sendMessage('HIT'); },
+    stand: () => { setHint(null); sendMessage('STAND'); },
+    requestHint: () => sendMessage('HINT_REQUEST'),
+    newRound: () => { setRoundResult(null); setHint(null); sendMessage('NEW_ROUND'); },
   };
 }

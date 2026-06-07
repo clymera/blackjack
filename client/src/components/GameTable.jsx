@@ -2,8 +2,10 @@ import { HandDisplay } from './HandDisplay';
 import { ScoreBadge } from './ScoreBadge';
 import { ActionBar } from './ActionBar';
 import { ShoeStatus } from './ShoeStatus';
+import { HintTooltip } from './HintTooltip';
+import { FeedbackPanel } from './FeedbackPanel';
 
-export function GameTable({ gameState, roundResult, reshuffled, onHit, onStand, onNewRound }) {
+export function GameTable({ gameState, roundResult, reshuffled, hint, onHit, onStand, onHint, onNewRound }) {
   if (!gameState) return <p>Waiting for game state…</p>;
 
   const { player, dealer, phase, shoeInfo } = gameState;
@@ -36,13 +38,17 @@ export function GameTable({ gameState, roundResult, reshuffled, onHit, onStand, 
           <span style={{ marginLeft: '0.5rem', color: '#aaa', fontSize: '0.85rem' }}>
             ({player.name}: {roundResult.playerScore} — Dealer: {roundResult.dealerScore})
           </span>
+          <FeedbackPanel actionLog={roundResult.actionLog} />
         </section>
       )}
+
+      <HintTooltip hint={hint} />
 
       <ActionBar
         isPlayerTurn={isPlayerTurn}
         onHit={onHit}
         onStand={onStand}
+        onHint={onHint}
         onNewRound={onNewRound}
         showNewRound={isEnded}
       />

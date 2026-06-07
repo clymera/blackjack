@@ -1,0 +1,60 @@
+import '@testing-library/jest-dom';
+import { render, screen } from '@testing-library/react';
+import { FeedbackPanel } from '../components/FeedbackPanel';
+
+const correctLog   = [{ action: 'hit',   recommendation: 'hit' }];
+const wrongLog     = [{ action: 'stand', recommendation: 'hit' }];
+const acceptableLog = [{ action: 'hit',  recommendation: 'double' }];
+const splitAccLog  = [{ action: 'hit',   recommendation: 'split' }];
+const mixedLog = [
+  { action: 'hit',   recommendation: 'hit' },    // correct
+  { action: 'hit',   recommendation: 'double' },  // acceptable
+  { action: 'stand', recommendation: 'hit' },    // wrong
+];
+
+describe('FeedbackPanel', () => {
+  test('renders nothing special for empty log', () => {
+    render(<FeedbackPanel actionLog={[]} />);
+    expect(screen.getByText(/no decisions/i)).toBeInTheDocument();
+  });
+
+  test('renders a row for each decision', () => {
+    render(<FeedbackPanel actionLog={mixedLog} />);
+    expect(screen.getAllByTestId('feedback-row')).toHaveLength(3);
+  });
+
+  test('marks correct decision with "Correct"', () => {
+    render(<FeedbackPanel actionLog={correctLog} />);
+    expect(screen.getByText(/correct/i)).toBeInTheDocument();
+  });
+
+  test('marks wrong decision with "Wrong"', () => {
+    render(<FeedbackPanel actionLog={wrongLog} />);
+    expect(screen.getByText(/wrong/i)).toBeInTheDocument();
+  });
+
+  test('marks hit-when-double-recommended as "Acceptable"', () => {
+    render(<FeedbackPanel actionLog={acceptableLog} />);
+    expect(screen.getByText(/acceptable/i)).toBeInTheDocument();
+  });
+
+  test('marks hit-when-split-recommended as "Acceptable"', () => {
+    render(<FeedbackPanel actionLog={splitAccLog} />);
+    expect(screen.getByText(/acceptable/i)).toBeInTheDocument();
+  });
+
+  test('shows player action and recommendation for each row', () => {
+    render(<FeedbackPanel actionLog={[{ action: 'stand', recommendation: 'hit' }]} />);
+    expect(screen.getByText(/STAND/)).toBeInTheDocument();
+    expect(screen.getByText(/HIT/)).toBeInTheDocument();
+  });
+
+  test('correctly color-codes a mixed set of decisions', () => {
+    render(<FeedbackPanel actionLog={mixedLog} />);
+    const rows = screen.getAllByTestId('feedback-row');
+    expect(rows).toHaveLength(3);
+    expect(screen.getByText(/correct/i)).toBeInTheDocument();
+    expect(screen.getByText(/acceptable/i)).toBeInTheDocument();
+    expect(screen.getByText(/wrong/i)).toBeInTheDocument();
+  });
+});

@@ -1,6 +1,8 @@
 const ws = require('ws');
 const { Player } = require('./domain/Player');
 const { Dealer } = require('./domain/Dealer');
+const { Hand } = require('./domain/Hand');
+const { Card } = require('./domain/Card');
 const { GameRound, RoundPhase } = require('./domain/GameRound');
 const { BasicStrategyAdvisor } = require('./domain/BasicStrategyAdvisor');
 
@@ -151,12 +153,23 @@ class WebSocketServer {
   }
 
   _sendRoundResult(socket, { player, dealer, round }) {
+    const actionLog = round.getActionLog().map(entry => {
+      let recommendation = null;
+      if (entry.dealerUpCard) {
+        const h = new Hand();
+        entry.playerCards.forEach(c => h.addCard(new Card(c.suit, c.rank)));
+        recommendation = this._advisor.getRecommendation(h, new Card(entry.dealerUpCard.suit, entry.dealerUpCard.rank));
+      }
+      return { action: entry.action, recommendation };
+    });
+
     this._send(socket, 'ROUND_RESULT', {
       outcome: round.outcome,
       playerScore: player.hand.getScore(),
       dealerScore: dealer.hand.getScore(),
       playerHand: player.hand.getCards().map(c => ({ suit: c.suit, rank: c.rank })),
       dealerHand: dealer.hand.getCards().map(c => ({ suit: c.suit, rank: c.rank })),
+      actionLog,
     });
   }
 
