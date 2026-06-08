@@ -2,7 +2,8 @@ const http = require('http');
 const ws = require('ws');
 const { Card } = require('../domain/Card');
 const { GameRuleSet } = require('../domain/GameRuleSet');
-const { SessionManager } = require('../SessionManager');
+const { Table } = require('../domain/Table');
+const { TableManager } = require('../TableManager');
 const { WebSocketServer } = require('../WebSocketServer');
 
 jest.setTimeout(5000);
@@ -41,8 +42,9 @@ function startServer(shoe) {
   return new Promise((resolve) => {
     const httpServer = http.createServer();
     const ruleSet = new GameRuleSet();
-    const sessionManager = new SessionManager();
-    new WebSocketServer({ httpServer, shoe, ruleSet, sessionManager });
+    const table = new Table({ shoe, ruleSet });
+    const tableManager = new TableManager(table);
+    new WebSocketServer({ httpServer, tableManager });
     httpServer.listen(0, () => {
       resolve({ httpServer, port: httpServer.address().port });
     });
@@ -83,9 +85,13 @@ function action(client, event, payload = {}) {
   client.send(JSON.stringify({ type: 'ACTION', event, payload }));
 }
 
+// JOIN then READY → returns [JOINED, GAME_STATE]
 async function join(client, name = 'Alice') {
   action(client, 'JOIN', { name });
-  return collectMsgs(client, 2); // JOINED + GAME_STATE
+  const [joined] = await collectMsgs(client, 1); // JOINED
+  action(client, 'READY');
+  const [gameState] = await collectMsgs(client, 1); // GAME_STATE
+  return [joined, gameState];
 }
 
 // ─── tests ──────────────────────────────────────────────────────────────────
@@ -104,11 +110,11 @@ describe('Game flow — player wins by score', () => {
   });
   afterAll(async () => { client.close(); await stopServer(httpServer); });
 
-  test('JOIN deals cards and sends JOINED + GAME_STATE', async () => {
+  test('JOIN+READY deals cards and sends JOINED + GAME_STATE', async () => {
     const [joined, gameState] = await join(client);
     expect(joined.event).toBe('JOINED');
     expect(gameState.event).toBe('GAME_STATE');
-    expect(gameState.payload.player.score).toBe(11); // 5+6
+    expect(gameState.payload.players[0].score).toBe(11); // 5+6
     expect(gameState.payload.dealer.cards[0]).toEqual({ suit: 'hearts', rank: '7' });
     expect(gameState.payload.dealer.cards[1]).toEqual({ hidden: true });
   });
@@ -117,7 +123,7 @@ describe('Game flow — player wins by score', () => {
     action(client, 'HIT');
     const msg = await nextMsg(client);
     expect(msg.event).toBe('GAME_STATE');
-    expect(msg.payload.player.score).toBe(19); // 5+6+8
+    expect(msg.payload.players[0].score).toBe(19); // 5+6+8
     expect(msg.payload.phase).toBe('PLAYING');
   });
 
@@ -128,16 +134,16 @@ describe('Game flow — player wins by score', () => {
     expect(gameState.payload.dealer.cards.every(c => c.suit)).toBe(true); // all revealed
     expect(gameState.payload.dealer.score).toBe(17);
     expect(result.event).toBe('ROUND_RESULT');
-    expect(result.payload.outcome).toBe('win');
-    expect(result.payload.playerScore).toBe(19);
+    expect(result.payload.outcomes[0].outcome).toBe('win');
+    expect(result.payload.outcomes[0].playerScore).toBe(19);
     expect(result.payload.dealerScore).toBe(17);
   });
 });
 
 describe('Game flow — player busts', () => {
-  // Player: K + J = 20 → hits → 7 = 27 (bust); Dealer: 2 + 3
+  // Player: K + J = 20 → hits → 7 = 27 (bust); Dealer: 2 + 3 = 5 → hits 5 → 10 → hits 8 → 18
   const shoe = makeStackedShoe([
-    c('K'), c('2'), c('J'), c('3'), c('7'),
+    c('K'), c('2'), c('J'), c('3'), c('7'), c('5'), c('8'),
   ]);
   let httpServer, port, client;
 
@@ -152,9 +158,9 @@ describe('Game flow — player busts', () => {
     action(client, 'HIT');
     const [gameState, result] = await collectMsgs(client, 2);
     expect(gameState.event).toBe('GAME_STATE');
-    expect(gameState.payload.player.status).toBe('bust');
+    expect(gameState.payload.players[0].status).toBe('bust');
     expect(result.event).toBe('ROUND_RESULT');
-    expect(result.payload.outcome).toBe('lose');
+    expect(result.payload.outcomes[0].outcome).toBe('lose');
   });
 });
 
@@ -176,7 +182,7 @@ describe('Game flow — dealer busts', () => {
     action(client, 'STAND');
     const [, result] = await collectMsgs(client, 2);
     expect(result.event).toBe('ROUND_RESULT');
-    expect(result.payload.outcome).toBe('win');
+    expect(result.payload.outcomes[0].outcome).toBe('win');
   });
 });
 
@@ -197,7 +203,7 @@ describe('Game flow — push', () => {
     await join(client);
     action(client, 'STAND');
     const [, result] = await collectMsgs(client, 2);
-    expect(result.payload.outcome).toBe('push');
+    expect(result.payload.outcomes[0].outcome).toBe('push');
   });
 });
 
@@ -228,7 +234,7 @@ describe('Game flow — shoe reshuffle', () => {
   // 8-card shoe, threshold 0.5 → reshuffle after 4 cards dealt
   // Round 1: P=K, D=7, P=8, D=K → player 18 vs dealer 17, player wins (4 cards dealt)
   // After round 1: dealtCount=4, needsReshuffle = 4/8 >= 0.5 = true
-  // NEW_ROUND → SHOE_RESHUFFLED + GAME_STATE
+  // NEW_ROUND → WAITING; READY → SHOE_RESHUFFLED + GAME_STATE
   const shoe = makeStackedShoe([
     c('K'), c('7'), c('8'), c('K', 'diamonds'),
     c('9'), c('6'), c('8', 'diamonds'), c('K', 'clubs'),
@@ -241,12 +247,15 @@ describe('Game flow — shoe reshuffle', () => {
   });
   afterAll(async () => { client.close(); await stopServer(httpServer); });
 
-  test('SHOE_RESHUFFLED broadcast when threshold crossed on NEW_ROUND', async () => {
+  test('SHOE_RESHUFFLED broadcast when threshold crossed on next READY', async () => {
     await join(client);               // deals 4 cards, dealtCount=4 → needsReshuffle=true
     action(client, 'STAND');
     await collectMsgs(client, 2);    // GAME_STATE + ROUND_RESULT
 
     action(client, 'NEW_ROUND');
+    await collectMsgs(client, 1);    // GAME_STATE (WAITING)
+
+    action(client, 'READY');
     const msgs = await collectMsgs(client, 2); // SHOE_RESHUFFLED + GAME_STATE
     const reshuffle = msgs.find(m => m.event === 'SHOE_RESHUFFLED');
     expect(reshuffle).toBeDefined();
@@ -270,16 +279,19 @@ describe('Game flow — NEW_ROUND starts a fresh round', () => {
   });
   afterAll(async () => { client.close(); await stopServer(httpServer); });
 
-  test('second round deals fresh cards', async () => {
+  test('second round deals fresh cards after NEW_ROUND + READY', async () => {
     await join(client);
     action(client, 'STAND');
     const [, r1] = await collectMsgs(client, 2);
-    expect(r1.payload.outcome).toBe('lose'); // 11 < 17
+    expect(r1.payload.outcomes[0].outcome).toBe('lose'); // 11 < 17
 
     action(client, 'NEW_ROUND');
-    const [gs2] = await collectMsgs(client, 1);
+    await collectMsgs(client, 1); // GAME_STATE (WAITING)
+
+    action(client, 'READY');
+    const [gs2] = await collectMsgs(client, 1); // GAME_STATE (PLAYING)
     expect(gs2.event).toBe('GAME_STATE');
-    expect(gs2.payload.player.score).toBe(18); // K+8
+    expect(gs2.payload.players[0].score).toBe(18); // K+8
   });
 });
 

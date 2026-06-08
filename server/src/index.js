@@ -2,16 +2,18 @@ const http = require('http');
 const { ServerConfig } = require('./ServerConfig');
 const { GameRuleSet } = require('./domain/GameRuleSet');
 const { Shoe } = require('./domain/Shoe');
-const { SessionManager } = require('./SessionManager');
+const { Table } = require('./domain/Table');
+const { TableManager } = require('./TableManager');
 const { WebSocketServer } = require('./WebSocketServer');
 
 const config = ServerConfig.parse();
 const ruleSet = new GameRuleSet({ numDecks: config.numDecks, reshuffleThreshold: config.reshuffleThreshold });
 const shoe = new Shoe(ruleSet.numDecks, ruleSet.reshuffleThreshold);
-const sessionManager = new SessionManager();
+const table = new Table({ shoe, ruleSet });
+const tableManager = new TableManager(table);
 const httpServer = http.createServer();
 
-new WebSocketServer({ httpServer, shoe, ruleSet, sessionManager });
+new WebSocketServer({ httpServer, tableManager });
 
 httpServer.listen(config.port, () => {
   console.log(`Blackjack server listening on port ${config.port}`);

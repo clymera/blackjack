@@ -2,7 +2,8 @@ const http = require('http');
 const ws = require('ws');
 const { Shoe } = require('../domain/Shoe');
 const { GameRuleSet } = require('../domain/GameRuleSet');
-const { SessionManager } = require('../SessionManager');
+const { Table } = require('../domain/Table');
+const { TableManager } = require('../TableManager');
 const { WebSocketServer } = require('../WebSocketServer');
 
 jest.setTimeout(5000);
@@ -42,18 +43,49 @@ function startServer(numDecks = 6) {
     const httpServer = http.createServer();
     const ruleSet = new GameRuleSet({ numDecks, reshuffleThreshold: 0.75 });
     const shoe = new Shoe(ruleSet.numDecks, ruleSet.reshuffleThreshold);
-    const sessionManager = new SessionManager();
-    new WebSocketServer({ httpServer, shoe, ruleSet, sessionManager });
+    const table = new Table({ shoe, ruleSet });
+    const tableManager = new TableManager(table);
+    new WebSocketServer({ httpServer, tableManager });
     httpServer.listen(0, () => {
       const port = httpServer.address().port;
-      resolve({ httpServer, shoe, sessionManager, port });
+      resolve({ httpServer, shoe, tableManager, port });
     });
   });
 }
 
-
 function stopServer(httpServer) {
   return new Promise((resolve) => httpServer.close(resolve));
+}
+
+// Collects `count` messages with a single chained listener so no message is missed
+// when multiple messages arrive in the same TCP chunk.
+function collectMsgs(client, count) {
+  const msgs = [];
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('timeout collecting messages')), 3000);
+    function onMsg(data) {
+      msgs.push(JSON.parse(data));
+      if (msgs.length === count) { clearTimeout(t); resolve(msgs); }
+      else client.once('message', onMsg);
+    }
+    client.once('message', onMsg);
+  });
+}
+
+// Joins, sends READY, and returns [JOINED, GAME_STATE].
+// Handles rare blackjack-on-deal by retrying.
+async function joinAndPlay(client, name) {
+  action(client, 'JOIN', { name });
+  const [joined] = await collectMsgs(client, 1); // JOINED
+  action(client, 'READY');
+  let gs = (await collectMsgs(client, 1))[0]; // GAME_STATE
+  while (gs.payload.phase === 'ROUND_RESULT') {
+    action(client, 'NEW_ROUND');
+    await collectMsgs(client, 1); // GAME_STATE (WAITING)
+    action(client, 'READY');
+    gs = (await collectMsgs(client, 1))[0]; // GAME_STATE (PLAYING)
+  }
+  return [joined, gs];
 }
 
 describe('WebSocketServer — JOIN flow', () => {
@@ -146,33 +178,6 @@ describe('WebSocketServer — message validation', () => {
   });
 });
 
-// Collects `count` messages with a single chained listener so no message is missed
-// when multiple messages arrive in the same TCP chunk.
-function collectMsgs(client, count) {
-  const msgs = [];
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('timeout collecting messages')), 3000);
-    function onMsg(data) {
-      msgs.push(JSON.parse(data));
-      if (msgs.length === count) { clearTimeout(t); resolve(msgs); }
-      else client.once('message', onMsg);
-    }
-    client.once('message', onMsg);
-  });
-}
-
-// Joins and ensures we end up in a PLAYING state (handles rare blackjack on initial deal).
-async function joinAndPlay(client, name) {
-  action(client, 'JOIN', { name });
-  let [, gs] = await collectMsgs(client, 2); // JOINED + GAME_STATE
-  while (gs.payload.phase === 'ENDED') {
-    [gs] = await collectMsgs(client, 1); // ROUND_RESULT
-    action(client, 'NEW_ROUND');
-    [gs] = await collectMsgs(client, 1); // fresh GAME_STATE
-  }
-  return gs;
-}
-
 describe('WebSocketServer — HINT_REQUEST', () => {
   let httpServer, port;
 
@@ -206,24 +211,24 @@ describe('WebSocketServer — HINT_REQUEST', () => {
 });
 
 describe('WebSocketServer — session cleanup', () => {
-  let httpServer, sessionManager, port;
+  let httpServer, tableManager, port;
 
   beforeAll(async () => {
-    ({ httpServer, sessionManager, port } = await startServer());
+    ({ httpServer, tableManager, port } = await startServer());
   });
 
   afterAll(() => stopServer(httpServer));
 
-  test('disconnected client is removed from SessionManager', async () => {
+  test('disconnected client is removed from TableManager', async () => {
     const client = await openClient(port);
     action(client, 'JOIN', { name: 'Charlie' });
     await nextMsg(client); // JOINED
 
-    expect(sessionManager.size()).toBe(1);
+    expect(tableManager.size()).toBe(1);
 
     await closeClient(client);
     await new Promise((resolve) => setTimeout(resolve, 50));
 
-    expect(sessionManager.size()).toBe(0);
+    expect(tableManager.size()).toBe(0);
   });
 });

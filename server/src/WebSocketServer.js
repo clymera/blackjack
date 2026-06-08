@@ -1,16 +1,13 @@
 const ws = require('ws');
 const { Player } = require('./domain/Player');
-const { Dealer } = require('./domain/Dealer');
 const { Hand } = require('./domain/Hand');
 const { Card } = require('./domain/Card');
-const { GameRound, RoundPhase } = require('./domain/GameRound');
+const { TablePhase } = require('./domain/Table');
 const { BasicStrategyAdvisor } = require('./domain/BasicStrategyAdvisor');
 
 class WebSocketServer {
-  constructor({ httpServer, shoe, ruleSet, sessionManager }) {
-    this._shoe = shoe;
-    this._ruleSet = ruleSet;
-    this._sessionManager = sessionManager;
+  constructor({ httpServer, tableManager }) {
+    this._tm = tableManager;
     this._advisor = new BasicStrategyAdvisor();
     this._wss = new ws.WebSocketServer({ server: httpServer });
     this._wss.on('connection', (socket) => this._onConnection(socket));
@@ -18,7 +15,7 @@ class WebSocketServer {
 
   _onConnection(socket) {
     socket.on('message', (data) => this._onMessage(socket, data));
-    socket.on('close', () => this._sessionManager.remove(socket));
+    socket.on('close', () => this._onDisconnect(socket));
   }
 
   _onMessage(socket, data) {
@@ -26,109 +23,257 @@ class WebSocketServer {
     try {
       msg = JSON.parse(data);
     } catch (_e) {
-      return this._sendError(socket, 'Invalid JSON.');
+      return this._tm.sendError(socket, 'Invalid JSON.');
     }
 
     if (!msg.type || !msg.event) {
-      return this._sendError(socket, 'Message must have type and event fields.');
+      return this._tm.sendError(socket, 'Message must have type and event fields.');
     }
-
     if (msg.type !== 'ACTION') {
-      return this._sendError(socket, `Invalid message type: "${msg.type}". Expected "ACTION".`);
+      return this._tm.sendError(socket, `Invalid message type: "${msg.type}". Expected "ACTION".`);
     }
 
     const payload = msg.payload || {};
 
     switch (msg.event) {
-    case 'JOIN':      return this._handleJoin(socket, payload);
-    case 'HIT':       return this._handleHit(socket);
-    case 'STAND':     return this._handleStand(socket);
+    case 'JOIN':          return this._handleJoin(socket, payload);
+    case 'HIT':           return this._handleHit(socket);
+    case 'STAND':         return this._handleStand(socket);
     case 'NEW_ROUND':     return this._handleNewRound(socket);
+    case 'READY':         return this._handleReady(socket);
     case 'HINT_REQUEST':  return this._handleHintRequest(socket);
     default:
-      return this._sendError(socket, `Unknown event: "${msg.event}".`);
+      return this._tm.sendError(socket, `Unknown event: "${msg.event}".`);
     }
   }
+
+  _onDisconnect(socket) {
+    const seat = this._tm.getSeat(socket);
+    if (seat !== null) {
+      this._tm.table.removePlayer(seat);
+      this._tm.removeConnection(socket);
+      this._tm.broadcast('PLAYER_LEFT', { seat });
+      if (this._tm.table.phase === TablePhase.PLAYING) {
+        this._broadcastGameState();
+      }
+    }
+  }
+
+  // ── handlers ─────────────────────────────────────────────────────────────────
 
   _handleJoin(socket, { name }) {
     if (!name || typeof name !== 'string' || !name.trim()) {
-      return this._sendError(socket, 'JOIN requires a non-empty name.');
+      return this._tm.sendError(socket, 'JOIN requires a non-empty name.');
+    }
+
+    const table = this._tm.table;
+
+    if (table.isFull()) {
+      return this._tm.send(socket, 'TABLE_FULL', { message: 'Table is full.' });
+    }
+    if (table.phase === TablePhase.PLAYING) {
+      return this._tm.sendError(socket, 'Round in progress — wait for the next round.');
     }
 
     const player = new Player(name.trim());
-    const dealer = new Dealer(this._ruleSet);
-    const round = this._createRound(player, dealer);
-    const session = { player, dealer, round };
+    const seat = table.addPlayer(player);
+    if (seat === null) {
+      return this._tm.send(socket, 'TABLE_FULL', { message: 'Table is full.' });
+    }
 
-    this._sessionManager.add(socket, session);
+    this._tm.addConnection(socket, seat);
 
-    round.start();
+    // Tell this player they joined
+    this._tm.send(socket, 'JOINED', {
+      seat,
+      name: player.name,
+      players: this._serializePlayers(),
+      shoeInfo: this._shoeInfo(),
+    });
 
-    this._send(socket, 'JOINED', { name: player.name, shoeInfo: this._shoeInfo() });
-    this._sendStateOrResult(socket, session);
+    // Tell everyone else
+    this._tm.broadcastExcept(socket, 'PLAYER_JOINED', { seat, name: player.name });
   }
 
   _handleHit(socket) {
-    const session = this._sessionManager.get(socket);
-    if (!session) return this._sendError(socket, 'Not in a game. Send JOIN first.');
-    if (session.round.phase !== RoundPhase.PLAYING) {
-      return this._sendError(socket, 'No active round.');
-    }
+    const seat = this._tm.getSeat(socket);
+    if (seat === null) return this._tm.sendError(socket, 'Not in a game. Send JOIN first.');
 
-    session.round.playerHit();
-    this._send(socket, 'GAME_STATE', this._gameState(session));
-    if (session.round.phase === RoundPhase.ENDED) {
-      this._sendRoundResult(socket, session);
+    const table = this._tm.table;
+    if (table.phase !== TablePhase.PLAYING) return this._tm.sendError(socket, 'No active round.');
+    if (table.activeSeat !== seat) return this._tm.sendError(socket, 'Not your turn.');
+
+    table.playerHit(seat);
+    this._broadcastGameState();
+
+    if (table.phase === TablePhase.ROUND_RESULT) {
+      this._broadcastRoundResult();
     }
   }
 
   _handleStand(socket) {
-    const session = this._sessionManager.get(socket);
-    if (!session) return this._sendError(socket, 'Not in a game. Send JOIN first.');
-    if (session.round.phase !== RoundPhase.PLAYING) {
-      return this._sendError(socket, 'No active round.');
-    }
+    const seat = this._tm.getSeat(socket);
+    if (seat === null) return this._tm.sendError(socket, 'Not in a game. Send JOIN first.');
 
-    session.round.playerStand();
-    this._send(socket, 'GAME_STATE', this._gameState(session));
-    this._sendRoundResult(socket, session);
+    const table = this._tm.table;
+    if (table.phase !== TablePhase.PLAYING) return this._tm.sendError(socket, 'No active round.');
+    if (table.activeSeat !== seat) return this._tm.sendError(socket, 'Not your turn.');
+
+    table.playerStand(seat);
+    this._broadcastGameState();
+
+    if (table.phase === TablePhase.ROUND_RESULT) {
+      this._broadcastRoundResult();
+    }
   }
 
   _handleNewRound(socket) {
-    const session = this._sessionManager.get(socket);
-    if (!session) return this._sendError(socket, 'Not in a game. Send JOIN first.');
-    if (session.round.phase !== RoundPhase.ENDED) {
-      return this._sendError(socket, 'Current round is still in progress.');
+    const seat = this._tm.getSeat(socket);
+    if (seat === null) return this._tm.sendError(socket, 'Not in a game. Send JOIN first.');
+
+    const table = this._tm.table;
+    if (table.phase !== TablePhase.ROUND_RESULT) {
+      return this._tm.sendError(socket, 'Round is still in progress.');
     }
 
-    session.player.reset();
-    session.dealer.reset();
-    session.round = this._createRound(session.player, session.dealer);
+    table.newRound();
+    this._broadcastGameState();
+  }
 
-    if (this._shoe.needsReshuffle()) {
-      this._shoe.shuffle();
-      this._send(socket, 'SHOE_RESHUFFLED', { cardsRemaining: this._shoe.totalCards() });
+  _handleReady(socket) {
+    const seat = this._tm.getSeat(socket);
+    if (seat === null) return this._tm.sendError(socket, 'Not in a game. Send JOIN first.');
+
+    const table = this._tm.table;
+    if (table.phase !== TablePhase.WAITING) {
+      return this._tm.sendError(socket, 'Table is not waiting for a round to start.');
     }
 
-    session.round.start();
-    this._sendStateOrResult(socket, session);
+    this._startRound();
   }
 
   _handleHintRequest(socket) {
-    const session = this._sessionManager.get(socket);
-    if (!session) return this._sendError(socket, 'Not in a game. Send JOIN first.');
-    if (session.round.phase !== RoundPhase.PLAYING) {
-      return this._sendError(socket, 'No active round.');
-    }
+    const seat = this._tm.getSeat(socket);
+    if (seat === null) return this._tm.sendError(socket, 'Not in a game. Send JOIN first.');
 
-    const { player, dealer } = session;
-    const dealerUpCard = dealer.hand.getCards()[0];
-    if (!dealerUpCard) return this._sendError(socket, 'Dealer has no visible card.');
+    const table = this._tm.table;
+    if (table.phase !== TablePhase.PLAYING) return this._tm.sendError(socket, 'No active round.');
+    if (table.activeSeat !== seat) return this._tm.sendError(socket, 'Not your turn.');
+
+    const player = table.getPlayer(seat);
+    const dealerUpCard = table.dealer.hand.getCards()[0];
+    if (!dealerUpCard) return this._tm.sendError(socket, 'Dealer has no visible card.');
 
     const action = this._advisor.getRecommendation(player.hand, dealerUpCard);
     const reasoning = this._buildReasoning(player.hand, dealerUpCard, action);
+    this._tm.send(socket, 'HINT_RESPONSE', { action, reasoning });
+  }
 
-    this._send(socket, 'HINT_RESPONSE', { action, reasoning });
+  // ── round lifecycle ───────────────────────────────────────────────────────────
+
+  _startRound() {
+    const table = this._tm.table;
+
+    if (table.needsReshuffle()) {
+      table.reshuffle();
+      this._tm.broadcast('SHOE_RESHUFFLED', { cardsRemaining: table._shoe.totalCards() });
+    }
+
+    table.startRound();
+    this._broadcastGameState();
+
+    // If round ended immediately (all blackjacks)
+    if (table.phase === TablePhase.ROUND_RESULT) {
+      this._broadcastRoundResult();
+    }
+  }
+
+  // ── serialization & broadcast ─────────────────────────────────────────────────
+
+  _broadcastGameState() {
+    this._tm.broadcast('GAME_STATE', this._buildGameState());
+  }
+
+  _broadcastRoundResult() {
+    this._tm.broadcast('ROUND_RESULT', this._buildRoundResult());
+  }
+
+  _buildGameState() {
+    const table = this._tm.table;
+    const isEnded = table.phase !== TablePhase.PLAYING;
+    const dealerCards = table.dealer.hand.getCards();
+
+    return {
+      phase: table.phase,
+      activeSeat: table.activeSeat,
+      players: this._serializePlayers(),
+      dealer: {
+        cards: dealerCards.map((c, i) =>
+          !isEnded && i === 1 ? { hidden: true } : { suit: c.suit, rank: c.rank }
+        ),
+        score: isEnded
+          ? table.dealer.hand.getScore()
+          : (dealerCards[0] ? dealerCards[0].getValue() : 0),
+      },
+      shoeInfo: this._shoeInfo(),
+    };
+  }
+
+  _buildRoundResult() {
+    const table = this._tm.table;
+    const outcomes = table.getOccupiedSeats().map(seat => {
+      const player = table.getPlayer(seat);
+      const actionLog = table.getActionLog(seat).map(entry => {
+        let recommendation = null;
+        if (entry.dealerUpCard) {
+          const h = new Hand();
+          entry.playerCards.forEach(c => h.addCard(new Card(c.suit, c.rank)));
+          recommendation = this._advisor.getRecommendation(
+            h, new Card(entry.dealerUpCard.suit, entry.dealerUpCard.rank)
+          );
+        }
+        return { action: entry.action, recommendation };
+      });
+
+      return {
+        seat,
+        name: player.name,
+        outcome: table.getOutcome(seat),
+        playerScore: player.hand.getScore(),
+        playerHand: player.hand.getCards().map(c => ({ suit: c.suit, rank: c.rank })),
+        actionLog,
+      };
+    });
+
+    return {
+      outcomes,
+      dealerScore: table.dealer.hand.getScore(),
+      dealerHand: table.dealer.hand.getCards().map(c => ({ suit: c.suit, rank: c.rank })),
+    };
+  }
+
+  _serializePlayers() {
+    const table = this._tm.table;
+    return table.getOccupiedSeats().map(seat => {
+      const player = table.getPlayer(seat);
+      return {
+        seat,
+        name: player.name,
+        cards: player.hand.getCards().map(c => ({ suit: c.suit, rank: c.rank })),
+        score: player.hand.getScore(),
+        status: player.status,
+      };
+    });
+  }
+
+  _shoeInfo() {
+    const shoe = this._tm.table._shoe;
+    return {
+      totalCards: shoe.totalCards(),
+      cardsRemaining: shoe.cardsRemaining(),
+      numDecks: shoe.numDecks(),
+      reshuffleThreshold: shoe.reshuffleThreshold(),
+    };
   }
 
   _buildReasoning(playerHand, dealerUpCard, action) {
@@ -136,89 +281,11 @@ class WebSocketServer {
     const soft = playerHand.isSoft();
     const cards = playerHand.getCards();
     const isPair = cards.length === 2 && cards[0].getValue() === cards[1].getValue();
-
     const handDesc = isPair
       ? `pair of ${cards[0].rank}s`
       : `${soft ? 'soft' : 'hard'} ${score}`;
-
     const labels = { hit: 'Hit', stand: 'Stand', double: 'Double', split: 'Split' };
     return `${labels[action]} — ${handDesc} vs dealer ${dealerUpCard.rank}`;
-  }
-
-  _sendStateOrResult(socket, session) {
-    this._send(socket, 'GAME_STATE', this._gameState(session));
-    if (session.round.phase === RoundPhase.ENDED) {
-      this._sendRoundResult(socket, session);
-    }
-  }
-
-  _sendRoundResult(socket, { player, dealer, round }) {
-    const actionLog = round.getActionLog().map(entry => {
-      let recommendation = null;
-      if (entry.dealerUpCard) {
-        const h = new Hand();
-        entry.playerCards.forEach(c => h.addCard(new Card(c.suit, c.rank)));
-        recommendation = this._advisor.getRecommendation(h, new Card(entry.dealerUpCard.suit, entry.dealerUpCard.rank));
-      }
-      return { action: entry.action, recommendation };
-    });
-
-    this._send(socket, 'ROUND_RESULT', {
-      outcome: round.outcome,
-      playerScore: player.hand.getScore(),
-      dealerScore: dealer.hand.getScore(),
-      playerHand: player.hand.getCards().map(c => ({ suit: c.suit, rank: c.rank })),
-      dealerHand: dealer.hand.getCards().map(c => ({ suit: c.suit, rank: c.rank })),
-      actionLog,
-    });
-  }
-
-  _createRound(player, dealer) {
-    return new GameRound({ shoe: this._shoe, player, dealer, ruleSet: this._ruleSet });
-  }
-
-  _gameState({ player, dealer, round }) {
-    const isEnded = round.phase === RoundPhase.ENDED;
-    const dealerCards = dealer.hand.getCards();
-
-    return {
-      player: {
-        name: player.name,
-        cards: player.hand.getCards().map(c => ({ suit: c.suit, rank: c.rank })),
-        score: player.hand.getScore(),
-        status: player.status,
-      },
-      dealer: {
-        cards: dealerCards.map((c, i) =>
-          !isEnded && i === 1 ? { hidden: true } : { suit: c.suit, rank: c.rank }
-        ),
-        score: isEnded
-          ? dealer.hand.getScore()
-          : (dealerCards[0] ? dealerCards[0].getValue() : 0),
-      },
-      phase: round.phase,
-      outcome: round.outcome,
-      shoeInfo: this._shoeInfo(),
-    };
-  }
-
-  _shoeInfo() {
-    return {
-      totalCards: this._shoe.totalCards(),
-      cardsRemaining: this._shoe.cardsRemaining(),
-      numDecks: this._shoe.numDecks(),
-      reshuffleThreshold: this._shoe.reshuffleThreshold(),
-    };
-  }
-
-  _send(socket, event, payload) {
-    if (socket.readyState === ws.WebSocket.OPEN) {
-      socket.send(JSON.stringify({ type: 'EVENT', event, payload }));
-    }
-  }
-
-  _sendError(socket, message) {
-    this._send(socket, 'ERROR', { message });
   }
 }
 
