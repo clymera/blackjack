@@ -3,6 +3,7 @@ const { PlayerStatus } = require('./Player');
 
 const TablePhase = {
   WAITING: 'WAITING',
+  BETTING: 'BETTING',
   PLAYING: 'PLAYING',
   ROUND_RESULT: 'ROUND_RESULT',
 };
@@ -62,8 +63,15 @@ class Table {
 
   // ── round flow ───────────────────────────────────────────────────────────────
 
+  startBetting() {
+    if (this._phase !== TablePhase.WAITING) throw new Error('Not in WAITING phase');
+    if (this.getOccupiedSeats().length === 0) throw new Error('No players at table');
+    this._phase = TablePhase.BETTING;
+  }
+
   startRound() {
-    if (this._phase !== TablePhase.WAITING) throw new Error('Round already in progress');
+    if (this._phase !== TablePhase.WAITING && this._phase !== TablePhase.BETTING)
+      throw new Error('Round already in progress');
     if (this.getOccupiedSeats().length === 0) throw new Error('No players at table');
 
     this._dealer.reset();

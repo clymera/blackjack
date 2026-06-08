@@ -1,0 +1,562 @@
+================================================================================
+  BLACKJACK — INCREMENTAL BUILD PLAN
+  Stack: JavaScript · Express · React · WebSockets · Jest
+  Principles: SOLID · Object-Oriented Design
+================================================================================
+
+  SHOE CONFIGURATION (applies across all phases)
+  ------------------------------------------------
+  - One shared shoe services the single table and all players on it
+  - Number of decks and reshuffle threshold are set at server startup via
+    command-line arguments:
+      --decks <n>                 Number of decks in the shoe (default: 6)
+      --reshuffle-threshold <n>   Fraction of cards used before reshuffle
+                                  (default: 0.75, i.e. 3/4 of shoe consumed)
+  - When the threshold is crossed at the END of a round, all played cards are
+    returned to the shoe, the shoe is reshuffled, and a SHOE_RESHUFFLED event
+    is broadcast to all players before the next round begins
+  - Reshuffle never interrupts a round in progress — it always occurs between
+    rounds
+  - The shoe is introduced in Step 2 (domain model) and wired to server
+    startup config in Step 3
+================================================================================
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  PHASE 1 — PROJECT FOUNDATION
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+STEP 1 — Monorepo Scaffold & Tooling
+--------------------------------------
+Goal: Establish the project structure that all future steps will build on.
+
+Tasks:
+  - Create a monorepo with two packages: /server and /client
+  - Initialize package.json in root, /server, and /client
+  - Install root dev dependencies: Jest, ESLint, nodemon, concurrently
+  - Set up ESLint with a shared config enforcing consistent code style
+  - Configure Jest with separate configs for server and client
+  - Add root-level npm scripts:
+      "dev"   → runs server and client concurrently
+      "test"  → runs all Jest suites
+      "lint"  → lints both packages
+
+Directory structure:
+  /
+  ├── package.json
+  ├── /server
+  │   ├── package.json
+  │   └── src/
+  └── /client
+      ├── package.json
+      └── src/
+
+Verify: `npm run lint` passes with no errors. `npm test` runs (no tests yet).
+
+
+STEP 2 — Core Domain Models (Server, No Networking)
+------------------------------------------------------
+Goal: Implement the pure game-logic layer using OOP and SOLID principles.
+      No Express, no WebSockets — just clean, testable classes.
+
+Classes to create:
+  - Card          → suit, rank, numeric value (handles Ace duality)
+  - Deck          → 52 Cards (one standard deck); no shuffle logic of its own
+  - Shoe          → THE central card source for the entire table
+                      constructor(numDecks, reshuffleThreshold)
+                      shuffle()              → randomizes all cards in shoe
+                      deal()                 → removes and returns top card
+                      returnCards(cards[])   → accepts discarded cards back
+                      needsReshuffle()       → true when (dealtCount / totalCards)
+                                               >= reshuffleThreshold
+                      cardsRemaining()       → count of undealt cards
+                      totalCards()           → numDecks * 52
+                    NOTE: Shoe is the ONLY class that deals cards.
+                          GameRound calls shoe.deal(), never deck.deal().
+  - Hand          → holds Cards; getScore(), isBust(), isBlackjack(),
+                    isSoft() (for Ace handling), toString()
+  - Dealer        → extends/uses Hand; shouldHit() per standard rules
+                    (hit on soft 16, stand on soft 17)
+  - Player        → name, Hand, status (playing / standing / bust / blackjack)
+  - GameRound     → orchestrates one round: deal from Shoe, player turn,
+                    dealer turn, determine outcome, return cards to Shoe
+  - GameRuleSet   → encapsulates configurable rules (numDecks, reshuffleThreshold,
+                    dealer hit/stand threshold) — foundation for later variants
+
+SOLID notes:
+  - Single Responsibility: Shoe owns all card-supply concerns; Deck is a
+    pure data structure (just 52 cards); GameRound orchestrates flow only
+  - Open/Closed: GameRuleSet is the extension point for variants later
+  - Dependency Inversion: GameRound depends on abstractions, not concretions
+
+Jest tests to write:
+  - Card: correct value for all ranks including Aces
+  - Deck: always produces exactly 52 unique cards
+  - Shoe (6 decks): contains 312 cards after construction; shuffle does not
+    change card count; deal() reduces cardsRemaining by 1; returnCards()
+    restores count; needsReshuffle() false below threshold, true at/above it
+  - Shoe reshuffle boundary: deal exactly 234 cards from a 6-deck shoe
+    (75% threshold); needsReshuffle() becomes true on card 235
+  - Hand: score calculation including soft/hard Aces; bust detection;
+          blackjack detection
+  - Dealer: shouldHit() returns correct boolean for edge cases
+  - GameRound: full round simulation with known card sequences; verify cards
+    returned to shoe after round ends
+
+Verify: `npm test` passes all unit tests. No UI needed yet.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  PHASE 2 — SINGLE-PLAYER NETWORKED GAME (MVP)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+STEP 3 — WebSocket Server & Session Management
+------------------------------------------------
+Goal: Accept a single WebSocket connection and wire it to the game engine.
+      Parse startup arguments to configure the Shoe before any player connects.
+
+Tasks:
+  - Install ws (WebSocket library) in /server
+  - Create ServerConfig class: parses --decks and --reshuffle-threshold from
+    process.argv at startup; validates ranges (decks 1–8, threshold 0.5–0.95);
+    exposes config as a frozen object injected into the rest of the server
+  - Instantiate one global Shoe using ServerConfig values; pass it into
+    GameRound via dependency injection — no class creates its own Shoe
+  - Create WebSocketServer class: manages connections, routes messages
+  - Create SessionManager class: maps a socket connection to a Player instance
+  - Define a shared message protocol (JSON envelope):
+      { type: "ACTION" | "EVENT", event: string, payload: {} }
+  - Implement inbound message types:
+      JOIN        → player submits their name; server creates Player + GameRound
+      HIT         → player requests a card
+      STAND       → player ends their turn
+  - Implement outbound event types:
+      JOINED      → confirms join, returns player name and table state;
+                    payload includes shoeInfo: { totalCards, cardsRemaining,
+                    numDecks, reshuffleThreshold }
+      GAME_STATE  → full snapshot of the round (hands, scores, whose turn,
+                    shoeInfo)
+      ERROR       → malformed message or invalid action
+
+Jest tests to write (use ws test client):
+  - ServerConfig: correct defaults when no args passed; parses --decks 4
+    correctly; rejects --decks 0 with a validation error
+  - Server accepts a connection and responds to JOIN
+  - Invalid message type returns ERROR event
+  - Disconnected client is cleaned up from SessionManager
+  - JOINED payload contains correct shoeInfo for a 6-deck shoe
+
+Verify: Start server with `node server.js --decks 4 --reshuffle-threshold 0.6`;
+        connect with wscat; send JOIN; confirm shoeInfo in response reflects
+        4 decks (208 cards) and 0.6 threshold.
+
+
+STEP 4 — Game Flow Over WebSocket (Single Player)
+---------------------------------------------------
+Goal: A complete single-player round playable end-to-end over WebSockets,
+      including shoe reshuffle detection between rounds.
+
+Tasks:
+  - On JOIN: deal initial hands from Shoe (2 cards player, 2 cards dealer —
+    one hidden)
+  - Broadcast GAME_STATE after every action; include shoeInfo in every state
+  - Implement dealer's hidden card: sent as { hidden: true } until reveal
+  - On HIT: deal one card from Shoe to player; check for bust; if bust end round
+  - On STAND: reveal dealer card, run dealer turn (hit from Shoe until stand
+    threshold), determine winner, broadcast ROUND_RESULT event
+  - ROUND_RESULT payload: { outcome: "win"|"lose"|"push", playerScore,
+                            dealerScore, playerHand, dealerHand }
+  - After ROUND_RESULT: return all cards from that round to the Shoe
+  - Check shoe.needsReshuffle():
+      - If true: shuffle the shoe, broadcast SHOE_RESHUFFLED event
+        { cardsRemaining: shoe.totalCards() } before allowing NEW_ROUND
+      - If false: proceed normally
+  - After result (and optional reshuffle), allow player to trigger NEW_ROUND
+
+Jest tests to write:
+  - Full round: player hits then stands; correct outcome computed
+  - Player bust: round ends immediately with "lose" outcome
+  - Dealer bust: player wins
+  - Push (tie) scenario
+  - Cards returned to shoe after round: shoe.cardsRemaining() increases
+  - Reshuffle triggered: after artificially exhausting 75% of shoe across
+    multiple rounds, SHOE_RESHUFFLED is broadcast and cardsRemaining resets
+    to totalCards
+
+Verify: Play a complete round end-to-end using wscat; observe shoeInfo
+        cardsRemaining decreasing each round; trigger a reshuffle by playing
+        enough rounds with --decks 1 --reshuffle-threshold 0.5.
+
+
+STEP 5 — React Client Foundation
+----------------------------------
+Goal: A minimal React app that connects via WebSocket and renders game state,
+      including live shoe status.
+
+Tasks:
+  - Bootstrap React app in /client (Vite recommended)
+  - Create a useWebSocket() custom hook:
+      - Manages connection lifecycle (connect, disconnect, reconnect)
+      - Exposes sendMessage(type, payload) and last received message
+  - Create useGameState() hook:
+      - Consumes messages from useWebSocket()
+      - Maintains local game state derived from server events
+      - Handles SHOE_RESHUFFLED event: triggers a visible reshuffle notification
+  - Build initial components:
+      JoinScreen     → name input field + Join button
+      GameTable      → main game view (placeholder layout)
+      HandDisplay    → renders a hand as a row of card faces
+      ScoreBadge     → shows current hand score
+      ActionBar      → Hit / Stand buttons (disabled when not player's turn)
+      ShoeStatus     → displays cards remaining / total cards and a depletion
+                       progress bar; flashes a "Shoe reshuffled!" notice on
+                       SHOE_RESHUFFLED event
+  - Wire join flow: submit name → receive JOINED → render GameTable
+
+Jest/React Testing Library tests to write:
+  - JoinScreen: submits name on button click
+  - HandDisplay: renders correct number of cards
+  - ActionBar: buttons disabled when isPlayerTurn=false
+  - ShoeStatus: renders correct fraction; shows reshuffle notice when
+    reshuffled prop is true
+
+Verify: Open browser, join with a name, see dealt cards and your score,
+        click Hit and Stand, see round result; observe ShoeStatus bar
+        decrease with each deal.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  PHASE 3 — HINT & FEEDBACK SYSTEM
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+STEP 6 — Basic Strategy Engine (Server)
+-----------------------------------------
+Goal: Implement a lookup-based Basic Strategy advisor.
+
+Tasks:
+  - Create BasicStrategyAdvisor class (implements an IStrategyAdvisor interface
+    — foundation for future strategy variants):
+      getRecommendation(playerHand, dealerUpCard) → "hit" | "stand" |
+                                                     "double" | "split"
+  - Encode the full Basic Strategy chart as a lookup table (standard 6-deck,
+    dealer stands on soft 17):
+      - Hard totals table   (player total 4–21 vs dealer up card 2–A)
+      - Soft totals table   (hands containing an Ace used as 11)
+      - Pairs table         (for future splitting support)
+  - Add inbound message type:
+      HINT_REQUEST  → server responds with HINT_RESPONSE { action, reasoning }
+  - Store each action the player takes in GameRound for post-hand review
+
+Jest tests to write:
+  - Spot-check 20+ known Basic Strategy decisions (hard, soft, edge cases)
+  - HINT_REQUEST returns correct recommendation for a given game state
+  - Advisor returns consistent result for identical inputs
+
+Verify: Send HINT_REQUEST via wscat for a known hand; confirm correct advice.
+
+
+STEP 7 — Hint Button & End-of-Hand Feedback (Client)
+------------------------------------------------------
+Goal: Surface the strategy advisor in the UI and give the player feedback.
+
+Tasks:
+  - Add "Hint" button to ActionBar; sends HINT_REQUEST on click
+  - Display hint in a HintTooltip component (e.g. "Basic Strategy: HIT")
+  - After ROUND_RESULT, display a FeedbackPanel:
+      - Lists each decision the player made during the hand
+      - Shows what Basic Strategy recommended for each decision
+      - Color-codes each: green (correct) / yellow (acceptable) / red (wrong)
+  - Feedback panel dismissed by clicking "Play Again"
+
+Jest/React Testing Library tests to write:
+  - HintTooltip: renders recommendation text correctly
+  - FeedbackPanel: correctly color-codes a mixed set of decisions
+
+Verify: Play a hand making intentionally wrong moves; verify feedback panel
+        calls each one out correctly.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  PHASE 4 — MULTIPLAYER (UP TO 6 PLAYERS)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+STEP 8 — Table & Turn Management (Server)
+-------------------------------------------
+Goal: Extend the server to support a shared table with multiple players,
+      sequential turn order, and a single shared Shoe for all players.
+
+Tasks:
+  - Create Table class:
+      - Holds up to 6 Player seats
+      - Holds a reference to the single shared Shoe (injected, not created here)
+      - Manages a single Dealer instance
+      - Owns the authoritative GameRound for all players
+  - Create TableManager class (replaces SessionManager):
+      - Maps connections to seats at the Table
+      - Broadcasts GAME_STATE to all connected players after every action
+      - Broadcasts SHOE_RESHUFFLED to ALL players at the table when reshuffle
+        occurs between rounds (not just the player who triggered NEW_ROUND)
+  - Extend join flow:
+      - Player joins a table by name; assigned next available seat
+      - JOINED event now includes full table state (all player names, seats)
+        and shoeInfo
+      - If table is full, return TABLE_FULL error
+  - Implement turn order:
+      - Round starts only when host signals READY (or auto-starts after N seconds)
+      - Players act in seat order (1 → 6); dealer acts last
+      - Active seat broadcast in GAME_STATE so all clients can highlight it
+  - After every round: all player hands returned to Shoe; reshuffle check runs;
+    SHOE_RESHUFFLED broadcast before next round if triggered
+  - Add PLAYER_JOINED and PLAYER_LEFT broadcast events
+
+SOLID notes:
+  - Table is the Aggregate Root for multiplayer state
+  - TableManager is the only class that touches WebSocket connections
+  - Shoe remains a single injected instance — Table never instantiates it
+
+Jest tests to write:
+  - Table: enforces max 6 players; rejects 7th join
+  - Turn order: correct seat is active after each STAND
+  - PLAYER_LEFT mid-round: that seat is skipped gracefully
+  - All players receive GAME_STATE broadcast after one player's action
+  - All players receive SHOE_RESHUFFLED when threshold crossed after a round
+  - shoeInfo in GAME_STATE reflects cards from all players' hands being dealt
+
+Verify: Open two browser tabs, both join, take turns, both see each other's
+        cards, scores, and shoe status update in real time.
+
+
+STEP 9 — Spectator View & Player List (Client)
+------------------------------------------------
+Goal: All players see the full table at all times, including when it's not
+      their turn.
+
+Tasks:
+  - Extend GameTable layout to show up to 6 player seats arranged around
+    a table graphic
+  - PlayerSeat component:
+      - Shows player name, hand, score, and seat status
+      - Highlights the active seat
+      - Shows "Bust" / "Blackjack" / "Standing" status badge
+  - DealerArea component: dealer hand with hidden card until reveal
+  - PlayerList sidebar: names of all connected players, with active indicator
+  - ActionBar is only enabled for the local player when it is their turn
+  - Smooth card-deal animation when a new card arrives
+
+Jest/React Testing Library tests to write:
+  - PlayerSeat: renders correct status badge for each state
+  - ActionBar: disabled when activePlayerId !== localPlayerId
+
+Verify: 3-player game; each player sees all hands; only active player's
+        buttons are enabled.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  PHASE 5 — BETTING & CHIP SYSTEM
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+STEP 10 — Chip & Betting Logic (Server)
+-----------------------------------------
+Goal: Add a chip balance and per-hand betting to the game engine.
+
+Tasks:
+  - Extend Player class with: chipBalance, currentBet
+  - Create BettingService class (Single Responsibility):
+      placeBet(player, amount)    → validates, deducts chips
+      settleBet(player, outcome)  → pays win / returns push / forfeits loss
+      buyChips(player, amount)    → adds chips at session start
+  - Add inbound message types:
+      BUY_CHIPS   → player purchases chips (fixed amounts: 100 / 500 / 1000)
+      PLACE_BET   → player places bet before round starts
+  - Betting phase added to round lifecycle:
+          WAITING → BETTING → PLAYING → ROUND_RESULT → WAITING
+  - BUY_CHIPS and PLACE_BET are only valid in their respective phases;
+    return PHASE_ERROR otherwise
+  - GAME_STATE now includes chipBalance and currentBet for each player
+  - Player with 0 chips is prompted to buy more or leave
+
+Jest tests to write:
+  - placeBet: rejects bet greater than balance; rejects bet of 0
+  - settleBet: correct payout for win (1:1), push (return), loss (0)
+  - Blackjack natural: correct 3:2 payout
+  - Phase guard: PLACE_BET in PLAYING phase returns PHASE_ERROR
+
+Verify: Buy chips, place a bet, play a hand, see balance update correctly.
+
+
+STEP 11 — Betting UI (Client)
+-------------------------------
+Goal: Surface chip balance and betting controls in the React client.
+
+Tasks:
+  - ChipDisplay component: shows current balance, updates after each hand
+  - BuyChipsModal: shown on join (before first round); chip amount selector
+  - BettingPanel: shown during BETTING phase; chip-amount buttons
+    (e.g. +10 / +25 / +100 / All-in) and a Confirm Bet button
+  - Bet amount displayed on each PlayerSeat during PLAYING phase
+  - End-of-hand summary includes net chip change (+/-)
+  - "Out of chips" modal with option to buy more or leave table
+
+Jest/React Testing Library tests to write:
+  - BettingPanel: Confirm disabled until bet > 0
+  - ChipDisplay: updates correctly when GAME_STATE changes
+
+Verify: Full session — buy chips, bet each hand, lose all chips, see prompt.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  PHASE 6 — ADVANCED ACTIONS (SPLIT & DOUBLE DOWN)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+STEP 12 — Double Down & Split (Server)
+----------------------------------------
+Goal: Add the two remaining standard blackjack actions.
+
+Tasks:
+  - Extend GameRound to allow a Player to hold multiple Hands (for splits)
+  - Add inbound message types:
+      DOUBLE_DOWN  → valid only on first two cards; doubles bet, deals one card
+      SPLIT        → valid only on a pair; creates two hands, one card each
+  - Availability flags sent in GAME_STATE:
+      canDoubleDown, canSplit (computed per player state and rule set)
+  - Update BasicStrategyAdvisor to issue DOUBLE_DOWN and SPLIT recommendations
+    using the pairs table
+  - Update BettingService to handle the additional bet on double/split
+
+Jest tests to write:
+  - Double down: bet doubled; exactly one card dealt; turn ends
+  - Split: two hands created; player acts on each sequentially
+  - canDoubleDown false after first hit
+  - Strategy advisor recommends split on Aces and 8s correctly
+
+Verify: Deal a pair; split; play both hands to completion.
+
+
+STEP 13 — Double Down & Split (Client)
+----------------------------------------
+Goal: Expose double down and split in the UI.
+
+Tasks:
+  - Add "Double Down" and "Split" buttons to ActionBar
+  - Buttons shown/hidden based on canDoubleDown / canSplit flags from server
+  - When split, SplitHandDisplay shows both hands side-by-side with individual
+    scores and an indicator for which hand is currently active
+  - FeedbackPanel updated to evaluate split/double decisions against strategy
+
+Verify: Entire split hand plays through correctly in the browser.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  PHASE 7 — GAME VARIANTS
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+STEP 14 — Variant Architecture & First Variant
+------------------------------------------------
+Goal: Introduce a pluggable variant system without modifying core game classes
+      (Open/Closed Principle).
+
+Tasks:
+  - Define IGameVariant interface:
+      name, description
+      modifyRuleSet(baseRuleSet) → RuleSet
+      getSpecialActions(hand, gameState) → Action[]
+      applySpecialAction(action, gameRound) → void
+      getAdvisor() → IStrategyAdvisor
+  - Implement StandardVariant (wraps existing rules — no behavior change)
+  - Implement first variant (e.g. Double Down Madness):
+      - Players may double down on any number of cards (not just first two)
+      - modifyRuleSet enables this; getSpecialActions returns double at any point
+  - Create VariantRegistry: maps variant name strings to IGameVariant instances
+  - Table accepts a variantName on creation; loads variant from registry
+  - Lobby (new concept): player can select a variant when creating a table
+
+Jest tests to write:
+  - VariantRegistry: returns correct variant for each registered name
+  - Double Down Madness: canDoubleDown true on 3-card hand
+  - StandardVariant: canDoubleDown false on 3-card hand (no regression)
+
+Verify: Create a table with Double Down Madness; confirm rule difference works.
+
+
+STEP 15 — Lobby & Variant Selection (Client)
+---------------------------------------------
+Goal: Let players create or join tables with variant selection.
+
+Tasks:
+  - LobbyScreen (replaces direct JoinScreen for multiplayer):
+      - "Create Table" → select variant, set table name
+      - "Join Table" → list of open tables with variant label and player count
+  - TableCard component: shows table name, variant, seats available
+  - On join, GameTable header shows active variant name + rules summary tooltip
+
+Verify: Create two tables with different variants; join each from another tab;
+        confirm different rules apply.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  RECOMMENDED FEATURE ORDER — SUMMARY
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  Phase 1 — Foundation
+    Step 1   Monorepo scaffold & tooling
+    Step 2   Core domain models + Jest tests (no networking)
+
+  Phase 2 — Single-Player MVP
+    Step 3   WebSocket server & session management
+    Step 4   Full game flow over WebSocket
+    Step 5   React client — join, view cards, hit/stand
+
+  Phase 3 — Hint & Feedback
+    Step 6   Basic Strategy engine (server)
+    Step 7   Hint button & end-of-hand feedback (client)
+
+  *** VALIDATION CHECKPOINT — confirm single-player experience before continuing
+
+  Phase 4 — Multiplayer
+    Step 8   Table & turn management (server)
+    Step 9   Spectator view & player list (client)
+
+  Phase 5 — Betting
+    Step 10  Chip & betting logic (server)
+    Step 11  Betting UI (client)
+
+  Phase 6 — Advanced Actions
+    Step 12  Double down & split (server)
+    Step 13  Double down & split (client)
+
+  Phase 7 — Game Variants
+    Step 14  Variant architecture & first variant
+    Step 15  Lobby & variant selection (client)
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  KEY DESIGN PRINCIPLES (Reference)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  S — Single Responsibility
+        Card, Deck, Hand, Dealer, Player, GameRound each own one concept.
+        Shoe owns all card-supply concerns (dealing, returning, reshuffle check).
+        Deck is a pure data structure — 52 cards, no behavior.
+        BettingService handles only chip math.
+        WebSocketServer only routes messages — no game logic.
+
+  O — Open/Closed
+        GameRuleSet and IGameVariant are the extension points.
+        Add variants without modifying GameRound, Shoe, or Player.
+
+  L — Liskov Substitution
+        Any IGameVariant can replace StandardVariant without breaking the table.
+        Any IStrategyAdvisor can be swapped into the hint system.
+
+  I — Interface Segregation
+        IStrategyAdvisor exposes only getRecommendation().
+        IGameVariant exposes only variant-specific hooks.
+        Clients depend on narrow interfaces, not fat base classes.
+
+  D — Dependency Inversion
+        GameRound depends on IStrategyAdvisor, not BasicStrategyAdvisor.
+        Table depends on IGameVariant, not a concrete variant.
+        Shoe is injected into GameRound and Table — never instantiated inside them.
+        High-level modules (Table, GameRound) never import low-level
+        implementations directly — always via injected abstractions.
+
+================================================================================

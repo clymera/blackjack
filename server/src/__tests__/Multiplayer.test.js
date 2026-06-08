@@ -74,6 +74,50 @@ function collectMsgs(client, count) {
   });
 }
 
+// Helpers to drive both clients through join → buy chips → READY → bet → PLAYING.
+// Returns the GAME_STATE(PLAYING) for client1.
+async function joinBothClients(client1, client2, port) {
+  client1 = client1 || await openClient(port);
+  client2 = client2 || await openClient(port);
+
+  action(client1, 'JOIN', { name: 'Alice' });
+  await collectMsgs(client1, 1); // JOINED
+  const p1W = collectMsgs(client1, 1); // PLAYER_JOINED
+  action(client2, 'JOIN', { name: 'Bob' });
+  await collectMsgs(client2, 1); // JOINED
+  await p1W;
+}
+
+async function buyChipsBoth(client1, client2) {
+  // client1 buys → both get GAME_STATE
+  const [c1b1, c2b1] = [collectMsgs(client1, 1), collectMsgs(client2, 1)];
+  action(client1, 'BUY_CHIPS', { amount: 500 });
+  await Promise.all([c1b1, c2b1]);
+
+  // client2 buys → both get GAME_STATE
+  const [c1b2, c2b2] = [collectMsgs(client1, 1), collectMsgs(client2, 1)];
+  action(client2, 'BUY_CHIPS', { amount: 500 });
+  await Promise.all([c1b2, c2b2]);
+}
+
+async function startRoundBoth(client1, client2) {
+  // READY → BETTING for both
+  const [c1r, c2r] = [collectMsgs(client1, 1), collectMsgs(client2, 1)];
+  action(client1, 'READY');
+  await Promise.all([c1r, c2r]);
+
+  // client1 bets → not allBetsPlaced → GAME_STATE(BETTING) for both
+  const [c1b1, c2b1] = [collectMsgs(client1, 1), collectMsgs(client2, 1)];
+  action(client1, 'PLACE_BET', { amount: 10 });
+  await Promise.all([c1b1, c2b1]);
+
+  // client2 bets → allBetsPlaced → GAME_STATE(PLAYING) for both
+  const [c1b2, c2b2] = [collectMsgs(client1, 1), collectMsgs(client2, 1)];
+  action(client2, 'PLACE_BET', { amount: 10 });
+  const [msgs1] = await Promise.all([c1b2, c2b2]);
+  return msgs1[0]; // GAME_STATE(PLAYING)
+}
+
 // 2-player shoe with extra cards so dealer can always complete its turn.
 // P1=K+5=15, P2=7+9=16, Dealer=8+4=12→K(bust). P1 can HIT once (Q→25 or won't matter).
 // 10 cards total, well beyond the 6 needed for initial deal.
@@ -127,9 +171,6 @@ describe('Multiplayer — join flow', () => {
   });
 
   test('JOINED payload includes all seated players', async () => {
-    // client2 joined in the previous test; verify its JOINED showed both players
-    // Re-verify by checking the joined2 payload (captured above in a local var).
-    // Instead, spin up a fresh server where we can verify the JOINED payload.
     const hs = http.createServer();
     const tbl2 = new Table({ shoe: twoPlayerShoe(), ruleSet: new GameRuleSet() });
     const tm2 = new TableManager(tbl2);
@@ -153,11 +194,10 @@ describe('Multiplayer — join flow', () => {
   });
 });
 
-// ── READY starts round for all players ───────────────────────────────────────
+// ── READY → BETTING → PLACE_BET starts round for all players ─────────────────
 
 describe('Multiplayer — READY starts round for all players', () => {
-  // 10-card shoe: P1=K+5=15, P2=7+9=16, Dealer=8+4=12; enough cards for cleanup
-  let httpServer, port, client1, client2, gameStateAfterReady;
+  let httpServer, port, client1, client2, gameStateAfterBets;
   const SHOE = [
     c('K'), c('7'), c('8'),
     c('5'), c('9'), c('4'),
@@ -169,17 +209,9 @@ describe('Multiplayer — READY starts round for all players', () => {
     client1 = await openClient(port);
     client2 = await openClient(port);
 
-    action(client1, 'JOIN', { name: 'Alice' });
-    await collectMsgs(client1, 1); // JOINED
-
-    const p1W = collectMsgs(client1, 1);
-    action(client2, 'JOIN', { name: 'Bob' });
-    await collectMsgs(client2, 1); // JOINED
-    await p1W; // PLAYER_JOINED
-
-    const [gs1W, gs2W] = [collectMsgs(client1, 1), collectMsgs(client2, 1)];
-    action(client1, 'READY');
-    [[gameStateAfterReady]] = await Promise.all([gs1W, gs2W]);
+    await joinBothClients(client1, client2, port);
+    await buyChipsBoth(client1, client2);
+    gameStateAfterBets = await startRoundBoth(client1, client2);
   });
 
   afterAll(async () => {
@@ -188,21 +220,20 @@ describe('Multiplayer — READY starts round for all players', () => {
     await stopServer(httpServer);
   });
 
-  test('READY broadcasts GAME_STATE to all players', () => {
-    expect(gameStateAfterReady.event).toBe('GAME_STATE');
-    expect(gameStateAfterReady.payload.phase).toBe('PLAYING');
-    expect(gameStateAfterReady.payload.activeSeat).toBe(1);
+  test('all bets placed broadcasts GAME_STATE(PLAYING) to all players', () => {
+    expect(gameStateAfterBets.event).toBe('GAME_STATE');
+    expect(gameStateAfterBets.payload.phase).toBe('PLAYING');
+    expect(gameStateAfterBets.payload.activeSeat).toBe(1);
   });
 
-  test('both players have 2 cards each after READY', () => {
-    expect(gameStateAfterReady.payload.players).toHaveLength(2);
-    expect(gameStateAfterReady.payload.players[0].cards).toHaveLength(2);
-    expect(gameStateAfterReady.payload.players[1].cards).toHaveLength(2);
+  test('both players have 2 cards each after bets placed', () => {
+    expect(gameStateAfterBets.payload.players).toHaveLength(2);
+    expect(gameStateAfterBets.payload.players[0].cards).toHaveLength(2);
+    expect(gameStateAfterBets.payload.players[1].cards).toHaveLength(2);
   });
 
   test('shoeInfo reflects cards dealt to ALL players (not just one)', () => {
-    const { shoeInfo } = gameStateAfterReady.payload;
-    // 10 total cards, 6 dealt (P1:2, P2:2, Dealer:2) → 4 remaining
+    const { shoeInfo } = gameStateAfterBets.payload;
     expect(shoeInfo.totalCards).toBe(SHOE.length);
     expect(shoeInfo.cardsRemaining).toBe(SHOE.length - 6);
   });
@@ -211,9 +242,6 @@ describe('Multiplayer — READY starts round for all players', () => {
 // ── GAME_STATE broadcast on HIT ───────────────────────────────────────────────
 
 describe('Multiplayer — all players receive GAME_STATE broadcast on HIT', () => {
-  // Shoe designed so P1's first HIT (Q) gives P1=K+5+Q=25 bust.
-  // Table then runs dealer. Enough cards for dealer to complete turn.
-  // P1=K+5=15, P2=7+9=16, Dealer=8+4=12→K(d)=22(bust). P1 HIT→Q(bust).
   let httpServer, port, client1, client2;
 
   beforeAll(async () => {
@@ -227,16 +255,9 @@ describe('Multiplayer — all players receive GAME_STATE broadcast on HIT', () =
     client1 = await openClient(port);
     client2 = await openClient(port);
 
-    action(client1, 'JOIN', { name: 'Alice' });
-    await collectMsgs(client1, 1);
-    const p1W = collectMsgs(client1, 1);
-    action(client2, 'JOIN', { name: 'Bob' });
-    await collectMsgs(client2, 1);
-    await p1W;
-
-    const [gs1W, gs2W] = [collectMsgs(client1, 1), collectMsgs(client2, 1)];
-    action(client1, 'READY');
-    await Promise.all([gs1W, gs2W]);
+    await joinBothClients(client1, client2, port);
+    await buyChipsBoth(client1, client2);
+    await startRoundBoth(client1, client2);
   });
 
   afterAll(async () => {
@@ -246,7 +267,6 @@ describe('Multiplayer — all players receive GAME_STATE broadcast on HIT', () =
   });
 
   test("P1's HIT sends GAME_STATE to both P1 and P2", async () => {
-    // P1 HIT → busts → P2 becomes active → GAME_STATE broadcast to both (round continues)
     const c1Waiter = collectMsgs(client1, 1);
     const c2Waiter = collectMsgs(client2, 1);
 
@@ -255,7 +275,6 @@ describe('Multiplayer — all players receive GAME_STATE broadcast on HIT', () =
     const [[msg1], [msg2]] = await Promise.all([c1Waiter, c2Waiter]);
     expect(msg1.event).toBe('GAME_STATE');
     expect(msg2.event).toBe('GAME_STATE');
-    // P1 has 3 cards after HIT and is bust; P2 is now active
     const p1 = msg1.payload.players.find(p => p.seat === 1);
     expect(p1.cards.length).toBe(3);
     expect(p1.status).toBe('bust');
@@ -277,16 +296,9 @@ describe('Multiplayer — PLAYER_LEFT broadcast', () => {
     client1 = await openClient(port);
     client2 = await openClient(port);
 
-    action(client1, 'JOIN', { name: 'Alice' });
-    await collectMsgs(client1, 1);
-    const p1W = collectMsgs(client1, 1);
-    action(client2, 'JOIN', { name: 'Bob' });
-    await collectMsgs(client2, 1);
-    await p1W;
-
-    const [gs1W, gs2W] = [collectMsgs(client1, 1), collectMsgs(client2, 1)];
-    action(client1, 'READY');
-    await Promise.all([gs1W, gs2W]);
+    await joinBothClients(client1, client2, port);
+    await buyChipsBoth(client1, client2);
+    await startRoundBoth(client1, client2);
   });
 
   afterAll(async () => {
@@ -295,7 +307,6 @@ describe('Multiplayer — PLAYER_LEFT broadcast', () => {
   });
 
   test('P2 receives PLAYER_LEFT when P1 disconnects mid-round', async () => {
-    // client2 will receive PLAYER_LEFT (and possibly GAME_STATE after turn advances)
     const c2Waiter = collectMsgs(client2, 1);
     client1.close();
     const [msg] = await c2Waiter;
@@ -321,17 +332,9 @@ describe('Multiplayer — SHOE_RESHUFFLED reaches all players', () => {
     client1 = await openClient(port);
     client2 = await openClient(port);
 
-    action(client1, 'JOIN', { name: 'Alice' });
-    await collectMsgs(client1, 1);
-    const p1W = collectMsgs(client1, 1);
-    action(client2, 'JOIN', { name: 'Bob' });
-    await collectMsgs(client2, 1);
-    await p1W;
-
-    // Start round 1
-    const [r1gs1, r1gs2] = [collectMsgs(client1, 1), collectMsgs(client2, 1)];
-    action(client1, 'READY');
-    await Promise.all([r1gs1, r1gs2]);
+    await joinBothClients(client1, client2, port);
+    await buyChipsBoth(client1, client2);
+    await startRoundBoth(client1, client2);
 
     // P1 stands → P2 becomes active
     const [s1a, s1b] = [collectMsgs(client1, 1), collectMsgs(client2, 1)];
@@ -351,16 +354,26 @@ describe('Multiplayer — SHOE_RESHUFFLED reaches all players', () => {
     await stopServer(httpServer);
   });
 
-  test('SHOE_RESHUFFLED is broadcast to all players when threshold crossed on next READY', async () => {
-    // NEW_ROUND → WAITING → broadcast GAME_STATE to both
+  test('SHOE_RESHUFFLED is broadcast to all players when threshold crossed on next bets', async () => {
+    // NEW_ROUND → WAITING → GAME_STATE for both
     const [c1New, c2New] = [collectMsgs(client1, 1), collectMsgs(client2, 1)];
     action(client1, 'NEW_ROUND');
     await Promise.all([c1New, c2New]);
 
-    // READY → SHOE_RESHUFFLED + GAME_STATE for both clients
-    const [c1Ready, c2Ready] = [collectMsgs(client1, 2), collectMsgs(client2, 2)];
+    // READY → BETTING for both
+    const [c1Ready, c2Ready] = [collectMsgs(client1, 1), collectMsgs(client2, 1)];
     action(client1, 'READY');
-    const [msgs1, msgs2] = await Promise.all([c1Ready, c2Ready]);
+    await Promise.all([c1Ready, c2Ready]);
+
+    // c1 PLACE_BET → GAME_STATE(BETTING) for both (not allBetsPlaced yet)
+    const [c1Bet1, c2Bet1] = [collectMsgs(client1, 1), collectMsgs(client2, 1)];
+    action(client1, 'PLACE_BET', { amount: 10 });
+    await Promise.all([c1Bet1, c2Bet1]);
+
+    // c2 PLACE_BET → allBetsPlaced → reshuffle → SHOE_RESHUFFLED + GAME_STATE for both
+    const [c1Bet2, c2Bet2] = [collectMsgs(client1, 2), collectMsgs(client2, 2)];
+    action(client2, 'PLACE_BET', { amount: 10 });
+    const [msgs1, msgs2] = await Promise.all([c1Bet2, c2Bet2]);
 
     const reshuffle1 = msgs1.find(m => m.event === 'SHOE_RESHUFFLED');
     const reshuffle2 = msgs2.find(m => m.event === 'SHOE_RESHUFFLED');
@@ -380,7 +393,6 @@ describe('Multiplayer — TABLE_FULL', () => {
   beforeAll(async () => {
     const hs = http.createServer();
     const ruleSet = new GameRuleSet();
-    // Large shoe so no reshuffle issues
     const cards = Array.from({ length: 60 }, (_, i) =>
       c(['2', '3', '4', '5', '6', '7', '8', '9', 'K', 'Q'][i % 10])
     );
@@ -400,8 +412,6 @@ describe('Multiplayer — TABLE_FULL', () => {
   });
 
   test('7th JOIN returns TABLE_FULL', async () => {
-    // Fill all 6 seats. Each player joins one at a time, collecting their first message.
-    // Earlier players receive PLAYER_JOINED broadcasts but we don't wait for them.
     for (let i = 1; i <= 6; i++) {
       const cl = await openClient(port);
       clients.push(cl);
