@@ -4,11 +4,16 @@ const { Hand } = require('./domain/Hand');
 const { Card } = require('./domain/Card');
 const { TablePhase } = require('./domain/Table');
 const { BasicStrategyAdvisor } = require('./domain/BasicStrategyAdvisor');
+const { BettingService } = require('./domain/BettingService');
+
+const VALID_BUY_AMOUNTS = [100, 500, 1000];
+const BUY_CHIPS_VALID_PHASES = [TablePhase.WAITING, TablePhase.BETTING, TablePhase.ROUND_RESULT];
 
 class WebSocketServer {
   constructor({ httpServer, tableManager }) {
     this._tm = tableManager;
     this._advisor = new BasicStrategyAdvisor();
+    this._betting = new BettingService();
     this._wss = new ws.WebSocketServer({ server: httpServer });
     this._wss.on('connection', (socket) => this._onConnection(socket));
   }
@@ -41,6 +46,8 @@ class WebSocketServer {
     case 'STAND':         return this._handleStand(socket);
     case 'NEW_ROUND':     return this._handleNewRound(socket);
     case 'READY':         return this._handleReady(socket);
+    case 'BUY_CHIPS':     return this._handleBuyChips(socket, payload);
+    case 'PLACE_BET':     return this._handlePlaceBet(socket, payload);
     case 'HINT_REQUEST':  return this._handleHintRequest(socket);
     default:
       return this._tm.sendError(socket, `Unknown event: "${msg.event}".`);
@@ -53,8 +60,12 @@ class WebSocketServer {
       this._tm.table.removePlayer(seat);
       this._tm.removeConnection(socket);
       this._tm.broadcast('PLAYER_LEFT', { seat });
-      if (this._tm.table.phase === TablePhase.PLAYING) {
+      const phase = this._tm.table.phase;
+      if (phase === TablePhase.PLAYING) {
         this._broadcastGameState();
+      } else if (phase === TablePhase.BETTING) {
+        this._broadcastGameState();
+        if (this._allBetsPlaced()) this._startRound();
       }
     }
   }
@@ -71,7 +82,7 @@ class WebSocketServer {
     if (table.isFull()) {
       return this._tm.send(socket, 'TABLE_FULL', { message: 'Table is full.' });
     }
-    if (table.phase === TablePhase.PLAYING) {
+    if (table.phase === TablePhase.PLAYING || table.phase === TablePhase.BETTING) {
       return this._tm.sendError(socket, 'Round in progress — wait for the next round.');
     }
 
@@ -83,7 +94,6 @@ class WebSocketServer {
 
     this._tm.addConnection(socket, seat);
 
-    // Tell this player they joined
     this._tm.send(socket, 'JOINED', {
       seat,
       name: player.name,
@@ -91,7 +101,6 @@ class WebSocketServer {
       shoeInfo: this._shoeInfo(),
     });
 
-    // Tell everyone else
     this._tm.broadcastExcept(socket, 'PLAYER_JOINED', { seat, name: player.name });
   }
 
@@ -104,11 +113,10 @@ class WebSocketServer {
     if (table.activeSeat !== seat) return this._tm.sendError(socket, 'Not your turn.');
 
     table.playerHit(seat);
-    this._broadcastGameState();
 
-    if (table.phase === TablePhase.ROUND_RESULT) {
-      this._broadcastRoundResult();
-    }
+    if (table.phase === TablePhase.ROUND_RESULT) this._settleRound();
+    this._broadcastGameState();
+    if (table.phase === TablePhase.ROUND_RESULT) this._broadcastRoundResult();
   }
 
   _handleStand(socket) {
@@ -120,11 +128,10 @@ class WebSocketServer {
     if (table.activeSeat !== seat) return this._tm.sendError(socket, 'Not your turn.');
 
     table.playerStand(seat);
-    this._broadcastGameState();
 
-    if (table.phase === TablePhase.ROUND_RESULT) {
-      this._broadcastRoundResult();
-    }
+    if (table.phase === TablePhase.ROUND_RESULT) this._settleRound();
+    this._broadcastGameState();
+    if (table.phase === TablePhase.ROUND_RESULT) this._broadcastRoundResult();
   }
 
   _handleNewRound(socket) {
@@ -149,7 +156,55 @@ class WebSocketServer {
       return this._tm.sendError(socket, 'Table is not waiting for a round to start.');
     }
 
-    this._startRound();
+    table.startBetting();
+    this._broadcastGameState();
+  }
+
+  _handleBuyChips(socket, { amount }) {
+    const seat = this._tm.getSeat(socket);
+    if (seat === null) return this._tm.sendError(socket, 'Not in a game. Send JOIN first.');
+
+    const table = this._tm.table;
+    if (!BUY_CHIPS_VALID_PHASES.includes(table.phase)) {
+      return this._tm.send(socket, 'PHASE_ERROR', {
+        message: 'BUY_CHIPS is not valid during active play.',
+        currentPhase: table.phase,
+      });
+    }
+
+    if (!VALID_BUY_AMOUNTS.includes(amount)) {
+      return this._tm.sendError(socket, `Invalid chip amount. Choose from: ${VALID_BUY_AMOUNTS.join(', ')}.`);
+    }
+
+    const player = table.getPlayer(seat);
+    this._betting.buyChips(player, amount);
+    this._broadcastGameState();
+  }
+
+  _handlePlaceBet(socket, { amount }) {
+    const seat = this._tm.getSeat(socket);
+    if (seat === null) return this._tm.sendError(socket, 'Not in a game. Send JOIN first.');
+
+    const table = this._tm.table;
+    if (table.phase !== TablePhase.BETTING) {
+      return this._tm.send(socket, 'PHASE_ERROR', {
+        message: 'PLACE_BET is only valid during the betting phase.',
+        currentPhase: table.phase,
+      });
+    }
+
+    const player = table.getPlayer(seat);
+    try {
+      this._betting.placeBet(player, amount);
+    } catch (err) {
+      return this._tm.sendError(socket, err.message);
+    }
+
+    if (this._allBetsPlaced()) {
+      this._startRound();
+    } else {
+      this._broadcastGameState();
+    }
   }
 
   _handleHintRequest(socket) {
@@ -180,12 +235,25 @@ class WebSocketServer {
     }
 
     table.startRound();
-    this._broadcastGameState();
 
-    // If round ended immediately (all blackjacks)
-    if (table.phase === TablePhase.ROUND_RESULT) {
-      this._broadcastRoundResult();
+    if (table.phase === TablePhase.ROUND_RESULT) this._settleRound();
+    this._broadcastGameState();
+    if (table.phase === TablePhase.ROUND_RESULT) this._broadcastRoundResult();
+  }
+
+  _settleRound() {
+    const table = this._tm.table;
+    for (const seat of table.getOccupiedSeats()) {
+      const player = table.getPlayer(seat);
+      const outcome = table.getOutcome(seat);
+      if (outcome) this._betting.settleBet(player, outcome);
     }
+  }
+
+  _allBetsPlaced() {
+    const table = this._tm.table;
+    const seats = table.getOccupiedSeats();
+    return seats.length > 0 && seats.every(s => table.getPlayer(s).currentBet > 0);
   }
 
   // ── serialization & broadcast ─────────────────────────────────────────────────
@@ -242,6 +310,7 @@ class WebSocketServer {
         playerScore: player.hand.getScore(),
         playerHand: player.hand.getCards().map(c => ({ suit: c.suit, rank: c.rank })),
         actionLog,
+        chipBalance: player.chipBalance,
       };
     });
 
@@ -262,6 +331,8 @@ class WebSocketServer {
         cards: player.hand.getCards().map(c => ({ suit: c.suit, rank: c.rank })),
         score: player.hand.getScore(),
         status: player.status,
+        chipBalance: player.chipBalance,
+        currentBet: player.currentBet,
       };
     });
   }

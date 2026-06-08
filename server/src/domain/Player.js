@@ -12,6 +12,8 @@ class Player {
     this.name = name;
     this.hand = new Hand();
     this.status = PlayerStatus.PLAYING;
+    this.chipBalance = 0;
+    this.currentBet = 0;
   }
 
   receiveCard(card) {
@@ -21,6 +23,7 @@ class Player {
   reset() {
     this.hand = new Hand();
     this.status = PlayerStatus.PLAYING;
+    // currentBet preserved through the hand; cleared by BettingService.settleBet()
   }
 }
 

@@ -51,6 +51,8 @@ export function useGameState() {
     localSeat,
     join: (name) => sendMessage('JOIN', { name }),
     ready: () => sendMessage('READY'),
+    buyChips: (amount) => sendMessage('BUY_CHIPS', { amount }),
+    placeBet: (amount) => sendMessage('PLACE_BET', { amount }),
     hit: () => { setHint(null); sendMessage('HIT'); },
     stand: () => { setHint(null); sendMessage('STAND'); },
     requestHint: () => sendMessage('HINT_REQUEST'),

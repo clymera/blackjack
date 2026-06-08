@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { DealerArea } from './DealerArea';
 import { PlayerSeat } from './PlayerSeat';
 import { ActionBar } from './ActionBar';
@@ -19,6 +20,56 @@ function Lobby({ gameState, onReady }) {
       )}
       <button onClick={onReady} style={{ fontSize: '1.1rem', padding: '0.6rem 2rem' }}>
         Start Round
+      </button>
+    </div>
+  );
+}
+
+// ── Betting phase ────────────────────────────────────────────────────────────
+
+function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet }) {
+  const [betAmount, setBetAmount] = useState(0);
+  const me = gameState?.players?.find(p => p.seat === localSeat) ?? gameState?.players?.[0];
+  const balance = me?.chipBalance ?? 0;
+
+  const addToBet = (amt) => setBetAmount(b => Math.min(b + amt, balance));
+
+  return (
+    <div style={{ padding: '1.5rem', maxWidth: '420px', margin: '3rem auto', textAlign: 'center' }}>
+      <h2>Place Your Bet</h2>
+      <p style={{ fontSize: '1.1rem' }}>Chips: <strong>{balance}</strong></p>
+
+      <div style={{ marginBottom: '1rem' }}>
+        <span style={{ color: '#aaa', fontSize: '0.85rem', marginRight: '0.5rem' }}>Buy:</span>
+        {[100, 500, 1000].map(amt => (
+          <button key={amt} onClick={() => onBuyChips(amt)}
+            style={{ margin: '0 0.2rem', padding: '0.3rem 0.7rem' }}>
+            +{amt}
+          </button>
+        ))}
+      </div>
+
+      <p style={{ fontSize: '1rem' }}>Bet: <strong>{betAmount}</strong></p>
+      <div style={{ marginBottom: '1rem' }}>
+        {[10, 25, 50, 100].map(amt => (
+          <button key={amt} onClick={() => addToBet(amt)} disabled={balance === 0 || betAmount >= balance}
+            style={{ margin: '0 0.2rem', padding: '0.3rem 0.7rem' }}>
+            +{amt}
+          </button>
+        ))}
+        <button onClick={() => setBetAmount(balance)} disabled={balance === 0}
+          style={{ margin: '0 0.2rem', padding: '0.3rem 0.7rem' }}>
+          All In
+        </button>
+        <button onClick={() => setBetAmount(0)} disabled={betAmount === 0}
+          style={{ margin: '0 0.2rem', padding: '0.3rem 0.7rem' }}>
+          Clear
+        </button>
+      </div>
+
+      <button onClick={() => onPlaceBet(betAmount)} disabled={betAmount === 0}
+        style={{ fontSize: '1.1rem', padding: '0.6rem 2rem' }}>
+        Place Bet
       </button>
     </div>
   );
@@ -77,9 +128,13 @@ function ResultBanner({ myResult, dealerScore, playerName }) {
 
 // ── Main GameTable ────────────────────────────────────────────────────────────
 
-export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat, onReady, onHit, onStand, onHint, onNewRound }) {
+export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat, onReady, onBuyChips, onPlaceBet, onHit, onStand, onHint, onNewRound }) {
   if (!gameState || gameState.phase === 'WAITING') {
     return <Lobby gameState={gameState} onReady={onReady} />;
+  }
+
+  if (gameState.phase === 'BETTING') {
+    return <BettingPanel key="betting" gameState={gameState} localSeat={localSeat} onBuyChips={onBuyChips} onPlaceBet={onPlaceBet} />;
   }
 
   const { players, dealer, phase, shoeInfo, activeSeat } = gameState;
