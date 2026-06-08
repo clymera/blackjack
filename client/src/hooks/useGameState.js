@@ -10,6 +10,7 @@ export function useGameState() {
   const [roundResult, setRoundResult] = useState(null);
   const [reshuffled, setReshuffled] = useState(false);
   const [hint, setHint] = useState(null);
+  const [localSeat, setLocalSeat] = useState(null);
   const reshuffleTimer = useRef(null);
 
   useEffect(() => {
@@ -17,6 +18,7 @@ export function useGameState() {
       switch (msg.event) {
       case 'JOINED':
         setScreen('game');
+        setLocalSeat(msg.payload.seat);
         break;
       case 'GAME_STATE':
         setGameState(msg.payload);
@@ -46,7 +48,9 @@ export function useGameState() {
     roundResult,
     reshuffled,
     hint,
+    localSeat,
     join: (name) => sendMessage('JOIN', { name }),
+    ready: () => sendMessage('READY'),
     hit: () => { setHint(null); sendMessage('HIT'); },
     stand: () => { setHint(null); sendMessage('STAND'); },
     requestHint: () => sendMessage('HINT_REQUEST'),
