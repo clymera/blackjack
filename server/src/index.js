@@ -11,7 +11,20 @@ const ruleSet = new GameRuleSet({ numDecks: config.numDecks, reshuffleThreshold:
 const shoe = new Shoe(ruleSet.numDecks, ruleSet.reshuffleThreshold);
 const table = new Table({ shoe, ruleSet });
 const tableManager = new TableManager(table);
-const httpServer = http.createServer();
+
+// Respond to health checks so Render (and other proxies) know the service is
+// alive. Without this handler the HTTP server returns no response, causing
+// Render to mark the instance unhealthy, restart it, and briefly overlap two
+// instances — which means players land on different in-memory tables.
+const httpServer = http.createServer((req, res) => {
+  if (req.method === 'GET' && req.url === '/health') {
+    res.writeHead(200, { 'Content-Type': 'text/plain' });
+    res.end('ok');
+  } else {
+    res.writeHead(404);
+    res.end();
+  }
+});
 
 new WebSocketServer({ httpServer, tableManager });
 
