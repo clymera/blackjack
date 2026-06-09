@@ -23,9 +23,7 @@ class BettingService {
     const betAmount = player.bets[player.activeHandIdx];
     if (betAmount > player.chipBalance) throw new Error('Insufficient chips to split');
     player.chipBalance -= betAmount;
-    // The new hand's bet slot is appended here; Table.playerSplit will also push
-    // its own entry — so we push only the chip deduction; Table syncs the array.
-    player.bets.push(betAmount);
+    // Table.playerSplit manages the bets array structure via splice
   }
 
   // Settle a specific hand's bet (used for split hands).

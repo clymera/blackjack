@@ -2,6 +2,8 @@ const { Hand } = require('./Hand');
 const { Dealer } = require('./Dealer');
 const { PlayerStatus } = require('./Player');
 
+const MAX_SPLIT_HANDS = 4;
+
 const TablePhase = {
   WAITING: 'WAITING',
   BETTING: 'BETTING',
@@ -148,26 +150,26 @@ class Table {
     const cards = player.hands[handIdx].getCards();
     if (cards.length !== 2) throw new Error('Split requires exactly two cards');
     if (cards[0].getValue() !== cards[1].getValue()) throw new Error('Split requires a pair');
-    if (player.hands.length > 1) throw new Error('Cannot split more than once');
+    if (player.hands.length >= MAX_SPLIT_HANDS) throw new Error(`Cannot exceed ${MAX_SPLIT_HANDS} hands`);
 
-    // Move second card to a new hand
-    const hand0 = new Hand();
-    hand0.addCard(cards[0]);
-    const hand1 = new Hand();
-    hand1.addCard(cards[1]);
-
-    player.hands[0] = hand0;
-    player.hands.push(hand1);
-    player.handStatuses.push(PlayerStatus.PLAYING);
-    // bets[1] was pushed by BettingService.placeSplitBet already; just confirm length
-    if (player.bets.length < 2) player.bets.push(player.bets[0]);
-
-    // Deal one card to each hand
-    player.hands[0].addCard(this._shoe.deal());
-    player.hands[1].addCard(this._shoe.deal());
-
+    // Log BEFORE modification so the snapshot captures the original pair
     this._logAction(seat, 'split');
-    // _activeHandIdx stays at 0 — play first hand first
+
+    const firstCard = new Hand();
+    firstCard.addCard(cards[0]);
+    const secondCard = new Hand();
+    secondCard.addCard(cards[1]);
+
+    // Replace active hand; insert the new hand right after it (preserves play order)
+    player.hands[handIdx] = firstCard;
+    player.hands.splice(handIdx + 1, 0, secondCard);
+    player.handStatuses.splice(handIdx + 1, 0, PlayerStatus.PLAYING);
+    player.bets.splice(handIdx + 1, 0, player.bets[handIdx]);
+
+    // Deal one card to each single-card hand
+    player.hands[handIdx].addCard(this._shoe.deal());
+    player.hands[handIdx + 1].addCard(this._shoe.deal());
+    // _activeHandIdx stays at handIdx — play current hand first
   }
 
   newRound() {
@@ -198,7 +200,7 @@ class Table {
     if (seat !== this._activeSeat) return false;
     const player = this._seats[seat - 1];
     if (!player) return false;
-    if (player.hands.length > 1) return false; // already split
+    if (player.hands.length >= MAX_SPLIT_HANDS) return false;
     const hand = player.hands[player._activeHandIdx];
     const cards = hand.getCards();
     if (cards.length !== 2) return false;

@@ -142,7 +142,6 @@ describe('Table — split', () => {
     const p = new Player('Alice');
     p.chipBalance = 200;
     p.bets = [50];
-    p.bets.push(50); // pre-push as BettingService would do
     table.addPlayer(p);
     table.startRound();
 
@@ -171,7 +170,8 @@ describe('Table — split', () => {
     expect(table.phase).toBe('ROUND_RESULT');
   });
 
-  test('canSplit false after already split', () => {
+  test('canSplit false when active hand is not a pair after split', () => {
+    // After split 8+8, hand0 gets 3 → [8,3] — not a pair, so canSplit = false
     const shoe = splitShoe();
     const table = new Table({ shoe, ruleSet: new GameRuleSet() });
     const p = new Player('Alice');
@@ -183,6 +183,54 @@ describe('Table — split', () => {
     expect(table.canSplit(1)).toBe(true);
     table.playerSplit(1);
     expect(table.canSplit(1)).toBe(false);
+  });
+
+  test('re-split allowed when active hand forms a pair again', () => {
+    // P=7,7 D=5,K — first split gives hand0=[7,7_new] → re-split available
+    const shoe = makeStackedShoe([
+      c('7'), c('5'), c('7'), c('K'),  // initial deal
+      c('7'), c('3'),                  // first split cards: hand0=[7,7], hand1=[7,3]
+      c('2'), c('4'),                  // re-split cards: hand0=[7,2], hand2=[7,4]
+      c('2'),                          // dealer hits: 5+K+2=17
+    ]);
+    const table = new Table({ shoe, ruleSet: new GameRuleSet() });
+    const p = new Player('Alice');
+    p.chipBalance = 400;
+    p.bets[0] = 50;
+    table.addPlayer(p);
+    table.startRound();
+
+    table.playerSplit(1);                         // first split → hands = [[7,7],[7,3]]
+    expect(table.canSplit(1)).toBe(true);          // [7,7] is still a pair
+    table.playerSplit(1);                         // re-split → hands = [[7,2],[7,4],[7,3]]
+    expect(p.hands).toHaveLength(3);
+    expect(p.hands[0].getCards()).toHaveLength(2);
+    expect(p.hands[1].getCards()).toHaveLength(2);
+    expect(p.hands[2].getCards()).toHaveLength(2);
+  });
+
+  test('canSplit false at MAX_SPLIT_HANDS (4 hands)', () => {
+    // Build a shoe that supports 3 splits (4 hands)
+    const shoe = makeStackedShoe([
+      c('7'), c('5'), c('7'), c('K'),   // deal: P=[7,7], D=[5,K]
+      c('7'), c('3'),                   // split 1: hand0=[7,7], hand1=[7,3]
+      c('7'), c('4'),                   // split 2: hand0=[7,7], new=[7,4] — re-split again
+      c('7'), c('6'),                   // split 3 (4th hand): hand0=[7,7], new=[7,6]
+      c('2'),                           // dealer hits
+    ]);
+    const table = new Table({ shoe, ruleSet: new GameRuleSet() });
+    const p = new Player('Alice');
+    p.chipBalance = 1000;
+    p.bets[0] = 50;
+    table.addPlayer(p);
+    table.startRound();
+
+    table.playerSplit(1); // 2 hands
+    table.playerSplit(1); // 3 hands
+    table.playerSplit(1); // 4 hands
+    expect(p.hands).toHaveLength(4);
+    expect(table.canSplit(1)).toBe(false); // at MAX_SPLIT_HANDS
+    expect(() => table.playerSplit(1)).toThrow();
   });
 
   test('canSplit false when cards are not a pair', () => {
@@ -216,6 +264,26 @@ describe('Table — split', () => {
     }
   });
 
+  test('action log captures the original pair, not the post-split hand', () => {
+    const shoe = splitShoe();
+    const table = new Table({ shoe, ruleSet: new GameRuleSet() });
+    const p = new Player('Alice');
+    p.chipBalance = 200;
+    p.bets = [50];
+    table.addPlayer(p);
+    table.startRound();
+
+    table.playerSplit(1);
+
+    const log = table.getActionLog(1);
+    expect(log).toHaveLength(1);
+    expect(log[0].action).toBe('split');
+    // Must be the original pair [8, 8], not the post-split hand [8, 3]
+    expect(log[0].playerCards).toHaveLength(2);
+    expect(log[0].playerCards[0].rank).toBe('8');
+    expect(log[0].playerCards[1].rank).toBe('8');
+  });
+
   test('cards from all split hands returned to shoe after round', () => {
     const shoe = splitShoe();
     const discarded = [];
@@ -239,15 +307,15 @@ describe('Table — split', () => {
 });
 
 describe('BettingService — split', () => {
-  test('placeSplitBet deducts chips and appends to bets array', () => {
+  test('placeSplitBet deducts chips equal to the active hand bet', () => {
     const svc = new BettingService();
     const p = new Player('Alice');
     p.chipBalance = 200;
     p.bets = [50];
     svc.placeSplitBet(p);
     expect(p.chipBalance).toBe(150);
-    expect(p.bets).toHaveLength(2);
-    expect(p.bets[1]).toBe(50);
+    // Bets array structure is managed by Table.playerSplit; not changed here
+    expect(p.bets).toHaveLength(1);
   });
 
   test('placeSplitBet throws if insufficient chips', () => {
