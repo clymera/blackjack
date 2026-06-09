@@ -8,6 +8,7 @@ const { BettingService } = require('./domain/BettingService');
 
 const VALID_BUY_AMOUNTS = [100, 500, 1000];
 const BUY_CHIPS_VALID_PHASES = [TablePhase.WAITING, TablePhase.BETTING, TablePhase.ROUND_RESULT];
+const HEARTBEAT_INTERVAL = 30000;
 
 class WebSocketServer {
   constructor({ httpServer, tableManager }) {
@@ -16,9 +17,22 @@ class WebSocketServer {
     this._betting = new BettingService();
     this._wss = new ws.WebSocketServer({ server: httpServer });
     this._wss.on('connection', (socket) => this._onConnection(socket));
+
+    // Ping every client periodically; terminate any that stop responding.
+    // .unref() prevents the interval from keeping the process alive when all
+    // other handles (e.g. the HTTP server) have closed — important for tests.
+    setInterval(() => {
+      this._wss.clients.forEach((client) => {
+        if (!client.isAlive) return client.terminate();
+        client.isAlive = false;
+        client.ping();
+      });
+    }, HEARTBEAT_INTERVAL).unref();
   }
 
   _onConnection(socket) {
+    socket.isAlive = true;
+    socket.on('pong', () => { socket.isAlive = true; });
     socket.on('message', (data) => this._onMessage(socket, data));
     socket.on('close', () => this._onDisconnect(socket));
   }

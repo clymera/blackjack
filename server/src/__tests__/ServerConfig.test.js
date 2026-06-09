@@ -65,3 +65,48 @@ describe('ServerConfig.parse()', () => {
     expect(Object.isFrozen(config)).toBe(true);
   });
 });
+
+describe('ServerConfig.parse() — environment variable fallbacks', () => {
+  test('DECKS env var sets numDecks', () => {
+    const config = ServerConfig.parse(['node', 'server.js'], { DECKS: '4' });
+    expect(config.numDecks).toBe(4);
+  });
+
+  test('RESHUFFLE_THRESHOLD env var sets reshuffleThreshold', () => {
+    const config = ServerConfig.parse(['node', 'server.js'], { RESHUFFLE_THRESHOLD: '0.6' });
+    expect(config.reshuffleThreshold).toBeCloseTo(0.6);
+  });
+
+  test('PORT env var sets port', () => {
+    const config = ServerConfig.parse(['node', 'server.js'], { PORT: '10000' });
+    expect(config.port).toBe(10000);
+  });
+
+  test('CLI --decks overrides DECKS env var', () => {
+    const config = ServerConfig.parse(['node', 'server.js', '--decks', '2'], { DECKS: '4' });
+    expect(config.numDecks).toBe(2);
+  });
+
+  test('CLI --reshuffle-threshold overrides RESHUFFLE_THRESHOLD env var', () => {
+    const config = ServerConfig.parse(
+      ['node', 'server.js', '--reshuffle-threshold', '0.8'],
+      { RESHUFFLE_THRESHOLD: '0.6' },
+    );
+    expect(config.reshuffleThreshold).toBeCloseTo(0.8);
+  });
+
+  test('CLI --port overrides PORT env var', () => {
+    const config = ServerConfig.parse(
+      ['node', 'server.js', '--port', '9999'],
+      { PORT: '10000' },
+    );
+    expect(config.port).toBe(9999);
+  });
+
+  test('missing env vars fall back to built-in defaults', () => {
+    const config = ServerConfig.parse(['node', 'server.js'], {});
+    expect(config.numDecks).toBe(6);
+    expect(config.reshuffleThreshold).toBeCloseTo(0.75);
+    expect(config.port).toBe(8080);
+  });
+});

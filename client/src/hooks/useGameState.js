@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { useWebSocket } from './useWebSocket';
 
-const WS_URL = 'ws://localhost:8080';
+const WS_URL = import.meta.env.VITE_WS_URL || 'ws://localhost:8080';
 
 export function useGameState() {
   const { connected, sendMessage, setListener } = useWebSocket(WS_URL);

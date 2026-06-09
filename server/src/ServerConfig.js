@@ -1,10 +1,12 @@
 class ServerConfig {
-  static parse(argv = process.argv) {
+  // argv: process.argv-style array; env: process.env-style object.
+  // CLI args take precedence over env vars; env vars over built-in defaults.
+  static parse(argv = process.argv, env = process.env) {
     const args = argv.slice(2);
     const config = {
-      numDecks: 6,
-      reshuffleThreshold: 0.75,
-      port: 8080,
+      numDecks: parseInt(env.DECKS, 10) || 6,
+      reshuffleThreshold: parseFloat(env.RESHUFFLE_THRESHOLD) || 0.75,
+      port: parseInt(env.PORT, 10) || 8080,
     };
 
     for (let i = 0; i < args.length; i++) {
