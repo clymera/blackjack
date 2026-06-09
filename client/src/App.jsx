@@ -3,7 +3,8 @@ import { JoinScreen } from './components/JoinScreen';
 import { GameTable } from './components/GameTable';
 
 export default function App() {
-  const { screen, gameState, roundResult, reshuffled, hint, localSeat, join, ready, buyChips, placeBet, hit, stand, requestHint, newRound } = useGameState();
+  const { screen, gameState, roundResult, reshuffled, hint, localSeat, preRoundBalance,
+    join, ready, buyChips, placeBet, hit, stand, requestHint, newRound, leaveTable } = useGameState();
 
   if (screen === 'join') {
     return <JoinScreen onJoin={join} />;
@@ -16,6 +17,7 @@ export default function App() {
       reshuffled={reshuffled}
       hint={hint}
       localSeat={localSeat}
+      preRoundBalance={preRoundBalance}
       onReady={ready}
       onBuyChips={buyChips}
       onPlaceBet={placeBet}
@@ -23,6 +25,7 @@ export default function App() {
       onStand={stand}
       onHint={requestHint}
       onNewRound={newRound}
+      onLeave={leaveTable}
     />
   );
 }

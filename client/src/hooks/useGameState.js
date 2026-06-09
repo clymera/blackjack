@@ -11,7 +11,9 @@ export function useGameState() {
   const [reshuffled, setReshuffled] = useState(false);
   const [hint, setHint] = useState(null);
   const [localSeat, setLocalSeat] = useState(null);
+  const [preRoundBalance, setPreRoundBalance] = useState(null);
   const reshuffleTimer = useRef(null);
+  const localSeatRef = useRef(null);
 
   useEffect(() => {
     setListener((msg) => {
@@ -19,12 +21,20 @@ export function useGameState() {
       case 'JOINED':
         setScreen('game');
         setLocalSeat(msg.payload.seat);
+        localSeatRef.current = msg.payload.seat;
         break;
-      case 'GAME_STATE':
-        setGameState(msg.payload);
+      case 'GAME_STATE': {
+        const gs = msg.payload;
+        setGameState(gs);
         setHint(null);
-        if (msg.payload.phase !== 'ENDED') setRoundResult(null);
+        if (gs.phase !== 'ENDED') setRoundResult(null);
+        if (gs.phase === 'PLAYING') {
+          const me = gs.players?.find(p => p.seat === localSeatRef.current);
+          if (me) setPreRoundBalance(me.chipBalance + me.currentBet);
+        }
+        if (gs.phase === 'WAITING') setPreRoundBalance(null);
         break;
+      }
       case 'ROUND_RESULT':
         setRoundResult(msg.payload);
         setHint(null);
@@ -49,6 +59,7 @@ export function useGameState() {
     reshuffled,
     hint,
     localSeat,
+    preRoundBalance,
     join: (name) => sendMessage('JOIN', { name }),
     ready: () => sendMessage('READY'),
     buyChips: (amount) => sendMessage('BUY_CHIPS', { amount }),
@@ -57,5 +68,6 @@ export function useGameState() {
     stand: () => { setHint(null); sendMessage('STAND'); },
     requestHint: () => sendMessage('HINT_REQUEST'),
     newRound: () => { setRoundResult(null); setHint(null); sendMessage('NEW_ROUND'); },
+    leaveTable: () => window.location.reload(),
   };
 }
