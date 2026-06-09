@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-export function JoinScreen({ onJoin }) {
+export function JoinScreen({ onJoin, error }) {
   const [name, setName] = useState('');
 
   function handleSubmit(e) {
@@ -22,6 +22,11 @@ export function JoinScreen({ onJoin }) {
         />
         <button type="submit">Join</button>
       </form>
+      {error && (
+        <p role="alert" style={{ color: '#f44336', marginTop: '0.75rem', fontSize: '0.9rem' }}>
+          {error}
+        </p>
+      )}
     </div>
   );
 }
