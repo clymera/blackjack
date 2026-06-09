@@ -106,6 +106,26 @@ class Table {
     }
     this._dealer.receiveCard(this._shoe.deal());
 
+    // Pre-mark player blackjacks before the dealer peek so outcomes are correct
+    // if the dealer also has blackjack (player BJ → push, others → lose).
+    for (const seat of activeSeats) {
+      const player = this._seats[seat - 1];
+      if (player.hand.isBlackjack()) {
+        player.handStatuses[player._activeHandIdx] = PlayerStatus.BLACKJACK;
+      }
+    }
+
+    // US hole-card rule: dealer peeks when up card is 10-value or Ace.
+    // If dealer has blackjack the round ends immediately — players do not act.
+    const dealerUpCard = this._dealer.hand.getCards()[0];
+    if (dealerUpCard && this._dealerShouldPeek(dealerUpCard) && this._dealer.hand.isBlackjack()) {
+      this._activeSeat = null;
+      this._phase = TablePhase.ROUND_RESULT;
+      this._computeOutcomes();
+      this._returnCards();
+      return;
+    }
+
     this._phase = TablePhase.PLAYING;
     this._activeSeat = activeSeats[0];
     this._skipAutoPassingSeats();
@@ -241,6 +261,10 @@ class Table {
   }
 
   // ── internal helpers ─────────────────────────────────────────────────────────
+
+  _dealerShouldPeek(upCard) {
+    return upCard.getValue() === 10 || upCard.rank === 'A';
+  }
 
   _assertTurn(seat) {
     if (this._phase !== TablePhase.PLAYING) throw new Error('Not in playing phase');
