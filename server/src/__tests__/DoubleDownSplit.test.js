@@ -136,7 +136,7 @@ describe('Table — split', () => {
     ]);
   }
 
-  test('split creates two hands, one card each', () => {
+  test('after split: active hand has 2 cards, subsequent hand waits with 1 card', () => {
     const shoe = splitShoe();
     const table = new Table({ shoe, ruleSet: new GameRuleSet() });
     const p = new Player('Alice');
@@ -149,8 +149,23 @@ describe('Table — split', () => {
     table.playerSplit(1);
 
     expect(p.hands.length).toBe(2);
-    expect(p.hands[0].getCards()).toHaveLength(2); // 8 + 3
-    expect(p.hands[1].getCards()).toHaveLength(2); // 8 + 5
+    expect(p.hands[0].getCards()).toHaveLength(2); // 8 + dealt card — playable now
+    expect(p.hands[1].getCards()).toHaveLength(1); // 8 only — second card deferred
+  });
+
+  test('second card is dealt to hand1 when play advances to it', () => {
+    const shoe = splitShoe();
+    const table = new Table({ shoe, ruleSet: new GameRuleSet() });
+    const p = new Player('Alice');
+    p.chipBalance = 200;
+    p.bets = [50];
+    table.addPlayer(p);
+    table.startRound();
+    table.playerSplit(1);
+
+    expect(p.hands[1].getCards()).toHaveLength(1); // still 1 card before hand0 is done
+    table.playerStand(1); // finish hand0 → _advanceHand deals second card to hand1
+    expect(p.hands[1].getCards()).toHaveLength(2); // now has 2 cards
   });
 
   test('player acts on hand 0 before hand 1', () => {
@@ -200,23 +215,21 @@ describe('Table — split', () => {
     table.addPlayer(p);
     table.startRound();
 
-    table.playerSplit(1);                         // first split → hands = [[7,7],[7,3]]
-    expect(table.canSplit(1)).toBe(true);          // [7,7] is still a pair
-    table.playerSplit(1);                         // re-split → hands = [[7,2],[7,4],[7,3]]
+    table.playerSplit(1);                         // first split → hand0=[7,7], hand1=[7] deferred
+    expect(table.canSplit(1)).toBe(true);          // hand0=[7,7] is still a pair
+    table.playerSplit(1);                         // re-split → hand0=[7,dealt], hand1=[7] deferred
     expect(p.hands).toHaveLength(3);
-    expect(p.hands[0].getCards()).toHaveLength(2);
-    expect(p.hands[1].getCards()).toHaveLength(2);
-    expect(p.hands[2].getCards()).toHaveLength(2);
+    expect(p.hands[0].getCards()).toHaveLength(2); // active hand has its second card
+    expect(p.hands[1].getCards()).toHaveLength(1); // deferred — gets card when play reaches it
+    expect(p.hands[2].getCards()).toHaveLength(1); // deferred — gets card when play reaches it
   });
 
   test('canSplit false at MAX_SPLIT_HANDS (4 hands)', () => {
-    // Build a shoe that supports 3 splits (4 hands)
+    // Each split deals 1 card to the active hand; deal a 7 each time so hand0
+    // stays [7,7] and can be re-split until we hit the 4-hand maximum.
     const shoe = makeStackedShoe([
       c('7'), c('5'), c('7'), c('K'),   // deal: P=[7,7], D=[5,K]
-      c('7'), c('3'),                   // split 1: hand0=[7,7], hand1=[7,3]
-      c('7'), c('4'),                   // split 2: hand0=[7,7], new=[7,4] — re-split again
-      c('7'), c('6'),                   // split 3 (4th hand): hand0=[7,7], new=[7,6]
-      c('2'),                           // dealer hits
+      c('7'), c('7'), c('7'),           // splits 1-3: hand0 gets a 7 each time → [7,7]
     ]);
     const table = new Table({ shoe, ruleSet: new GameRuleSet() });
     const p = new Player('Alice');
@@ -243,6 +256,30 @@ describe('Table — split', () => {
     table.addPlayer(p);
     table.startRound();
     expect(table.canSplit(1)).toBe(false);
+  });
+
+  test('canSplit false for Q+J (same value 10 but different rank)', () => {
+    // Q and J both have getValue()=10 but rank Q !== J — not a valid split
+    const shoe = makeStackedShoe([c('Q'), c('5'), c('J'), c('K'), c('2')]);
+    const table = new Table({ shoe, ruleSet: new GameRuleSet() });
+    const p = new Player('Alice');
+    p.chipBalance = 200;
+    p.bets[0] = 50;
+    table.addPlayer(p);
+    table.startRound();
+    expect(table.canSplit(1)).toBe(false);
+    expect(() => table.playerSplit(1)).toThrow('matching pair');
+  });
+
+  test('canSplit true for K+K (same rank)', () => {
+    const shoe = makeStackedShoe([c('K'), c('5'), c('K', 'diamonds'), c('J'), c('2')]);
+    const table = new Table({ shoe, ruleSet: new GameRuleSet() });
+    const p = new Player('Alice');
+    p.chipBalance = 200;
+    p.bets[0] = 50;
+    table.addPlayer(p);
+    table.startRound();
+    expect(table.canSplit(1)).toBe(true);
   });
 
   test('outcomes computed per hand after split', () => {
@@ -484,13 +521,13 @@ describe('WebSocket — SPLIT', () => {
 
   afterAll(async () => { client.close(); await stopServer(httpServer); });
 
-  test('SPLIT broadcasts GAME_STATE with two hands of 2 cards each', async () => {
+  test('SPLIT broadcasts GAME_STATE: hand0 has 2 cards, hand1 has 1 (deferred)', async () => {
     action(client, 'SPLIT');
     const [splitGs] = await collectMsgs(client, 1);
     expect(splitGs.payload.players[0].hands).toHaveLength(2);
-    expect(splitGs.payload.players[0].hands[0].cards).toHaveLength(2);
-    expect(splitGs.payload.players[0].hands[1].cards).toHaveLength(2);
-    expect(splitGs.payload.canSplit).toBe(false); // already split
+    expect(splitGs.payload.players[0].hands[0].cards).toHaveLength(2); // active hand ready
+    expect(splitGs.payload.players[0].hands[1].cards).toHaveLength(1); // waiting for second card
+    expect(splitGs.payload.canSplit).toBe(false);
   });
 
   test('player acts on both split hands sequentially', async () => {

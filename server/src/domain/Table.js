@@ -149,7 +149,7 @@ class Table {
     const handIdx = player._activeHandIdx;
     const cards = player.hands[handIdx].getCards();
     if (cards.length !== 2) throw new Error('Split requires exactly two cards');
-    if (cards[0].getValue() !== cards[1].getValue()) throw new Error('Split requires a pair');
+    if (cards[0].rank !== cards[1].rank) throw new Error('Split requires a matching pair');
     if (player.hands.length >= MAX_SPLIT_HANDS) throw new Error(`Cannot exceed ${MAX_SPLIT_HANDS} hands`);
 
     // Log BEFORE modification so the snapshot captures the original pair
@@ -166,9 +166,9 @@ class Table {
     player.handStatuses.splice(handIdx + 1, 0, PlayerStatus.PLAYING);
     player.bets.splice(handIdx + 1, 0, player.bets[handIdx]);
 
-    // Deal one card to each single-card hand
+    // Deal second card to the active hand only. Subsequent hands receive their
+    // second card when play advances to them — standard casino procedure.
     player.hands[handIdx].addCard(this._shoe.deal());
-    player.hands[handIdx + 1].addCard(this._shoe.deal());
     // _activeHandIdx stays at handIdx — play current hand first
   }
 
@@ -204,7 +204,7 @@ class Table {
     const hand = player.hands[player._activeHandIdx];
     const cards = hand.getCards();
     if (cards.length !== 2) return false;
-    if (cards[0].getValue() !== cards[1].getValue()) return false;
+    if (cards[0].rank !== cards[1].rank) return false;
     return player.chipBalance >= player.bets[player._activeHandIdx];
   }
 
@@ -271,6 +271,10 @@ class Table {
     if (nextHandIdx < player.hands.length &&
         player.handStatuses[nextHandIdx] === PlayerStatus.PLAYING) {
       player._activeHandIdx = nextHandIdx;
+      // Deal the deferred second card if this hand only has one card (split hand)
+      if (player.hands[nextHandIdx].getCards().length === 1) {
+        player.hands[nextHandIdx].addCard(this._shoe.deal());
+      }
     } else {
       this._advanceTurn();
     }
