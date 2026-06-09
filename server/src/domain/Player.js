@@ -14,6 +14,7 @@ class Player {
     this.status = PlayerStatus.PLAYING;
     this.chipBalance = 0;
     this.currentBet = 0;
+    this.sittingOut = false;
   }
 
   receiveCard(card) {

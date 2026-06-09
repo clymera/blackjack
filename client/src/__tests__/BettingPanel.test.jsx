@@ -55,6 +55,23 @@ describe('BettingPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: '+500' }));
     expect(onBuyChips).toHaveBeenCalledWith(500);
   });
+
+  test('shows Sit Out This Hand button', () => {
+    render(<BettingPanel gameState={makeState(500)} localSeat={1} onBuyChips={() => {}} onPlaceBet={() => {}} onSitOut={() => {}} />);
+    expect(screen.getByRole('button', { name: /sit out/i })).toBeInTheDocument();
+  });
+
+  test('calls onSitOut when Sit Out button clicked', () => {
+    const onSitOut = jest.fn();
+    render(<BettingPanel gameState={makeState(500)} localSeat={1} onBuyChips={() => {}} onPlaceBet={() => {}} onSitOut={onSitOut} />);
+    fireEvent.click(screen.getByRole('button', { name: /sit out/i }));
+    expect(onSitOut).toHaveBeenCalled();
+  });
+
+  test('does not show Sit Out button when onSitOut prop is absent', () => {
+    render(<BettingPanel gameState={makeState(500)} localSeat={1} onBuyChips={() => {}} onPlaceBet={() => {}} />);
+    expect(screen.queryByRole('button', { name: /sit out/i })).not.toBeInTheDocument();
+  });
 });
 
 describe('BettingPanel — waiting state', () => {
@@ -86,5 +103,32 @@ describe('BettingPanel — waiting state', () => {
   test('hides bet controls in waiting state', () => {
     render(<BettingPanel gameState={makeMultiState(50, 0)} localSeat={1} onBuyChips={() => {}} onPlaceBet={() => {}} />);
     expect(screen.queryByRole('button', { name: /place bet/i })).not.toBeInTheDocument();
+  });
+});
+
+describe('BettingPanel — sitting out state', () => {
+  function makeSitOutState() {
+    return {
+      players: [
+        { seat: 1, name: 'Alice', chipBalance: 500, currentBet: 0, sittingOut: true, cards: [], score: 0, status: 'playing' },
+        { seat: 2, name: 'Bob',   chipBalance: 500, currentBet: 0, sittingOut: false, cards: [], score: 0, status: 'playing' },
+      ],
+    };
+  }
+
+  test('shows "Sitting Out" heading when local player is sitting out', () => {
+    render(<BettingPanel gameState={makeSitOutState()} localSeat={1} onBuyChips={() => {}} onPlaceBet={() => {}} onSitOut={() => {}} />);
+    expect(screen.getByRole('heading', { name: /sitting out/i })).toBeInTheDocument();
+  });
+
+  test('hides bet controls when sitting out', () => {
+    render(<BettingPanel gameState={makeSitOutState()} localSeat={1} onBuyChips={() => {}} onPlaceBet={() => {}} onSitOut={() => {}} />);
+    expect(screen.queryByRole('button', { name: /place bet/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /sit out/i })).not.toBeInTheDocument();
+  });
+
+  test('shows waiting message for other players who have not yet bet', () => {
+    render(<BettingPanel gameState={makeSitOutState()} localSeat={1} onBuyChips={() => {}} onPlaceBet={() => {}} onSitOut={() => {}} />);
+    expect(screen.getByText(/waiting for bob/i)).toBeInTheDocument();
   });
 });
