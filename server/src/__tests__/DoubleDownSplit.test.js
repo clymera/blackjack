@@ -379,6 +379,86 @@ describe('BettingService — split', () => {
   });
 });
 
+// ── Double down on split hands ────────────────────────────────────────────────
+
+describe('Table — double down on split hands', () => {
+  // P=8,8; D=7,K=17; split: hand0=[8,3]; stand hand0 → hand1=[8,5]
+  function splitDDShoe() {
+    return makeStackedShoe([
+      c('8'), c('7'), c('8'), c('K'),  // deal
+      c('3'), c('5'),                  // split card then advance card
+    ]);
+  }
+
+  test('canDoubleDown true on hand0 immediately after split', () => {
+    const shoe = splitDDShoe();
+    const table = new Table({ shoe, ruleSet: new GameRuleSet() });
+    const p = new Player('Alice');
+    p.chipBalance = 200;
+    p.bets[0] = 50;
+    table.addPlayer(p);
+    table.startRound();
+
+    p.chipBalance -= 50; // simulate placeSplitBet chip deduction
+    table.playerSplit(1); // hand0=[8,3], hand1=[8] deferred
+
+    expect(p.hands[0].getCards()).toHaveLength(2);
+    expect(table.canDoubleDown(1)).toBe(true);
+  });
+
+  test('canDoubleDown true on split hand1 after second card is dealt', () => {
+    const shoe = splitDDShoe();
+    const table = new Table({ shoe, ruleSet: new GameRuleSet() });
+    const p = new Player('Alice');
+    p.chipBalance = 200;
+    p.bets[0] = 50;
+    table.addPlayer(p);
+    table.startRound();
+
+    p.chipBalance -= 50; // simulate split bet deduction (150 remaining)
+    table.playerSplit(1); // hand0=[8,3], hand1=[8] deferred
+
+    table.playerStand(1); // _advanceHand deals second card to hand1
+    expect(p.hands[1].getCards()).toHaveLength(2);
+    expect(table.canDoubleDown(1)).toBe(true);
+  });
+
+  test('playerDoubleDown works on both split hands sequentially', () => {
+    // P=8,8; D=7,K=17
+    // split: hand0=[8,3]; double hand0: gets 2 → [8,3,2]=13
+    // advance: hand1 gets 4 → [8,4]=12; double hand1: gets 2 → [8,4,2]=14
+    const shoe = makeStackedShoe([
+      c('8'), c('7'), c('8'), c('K'),  // deal
+      c('3'),                          // split: hand0=[8,3]
+      c('2'),                          // double hand0: gets 2 → [8,3,2]
+      c('4'),                          // advance: hand1 gets 4 → [8,4]
+      c('2'),                          // double hand1: gets 2 → [8,4,2]
+    ]);
+    const table = new Table({ shoe, ruleSet: new GameRuleSet() });
+    const svc = new BettingService();
+    const p = new Player('Alice');
+    p.chipBalance = 500;
+    p.bets[0] = 50;
+    table.addPlayer(p);
+    table.startRound();
+
+    svc.placeSplitBet(p); // chipBalance = 450
+    table.playerSplit(1); // hand0=[8,3], hand1=[8] deferred
+
+    svc.doubleDown(p);    // chipBalance = 400, bets[0] = 100
+    table.playerDoubleDown(1); // hand0=[8,3,2]=13, advance → hand1=[8,4]=12
+
+    expect(p.hands[0].getCards()).toHaveLength(3);
+    expect(table.canDoubleDown(1)).toBe(true); // hand1 has 2 cards
+
+    svc.doubleDown(p);    // chipBalance = 350, bets[1] = 100
+    table.playerDoubleDown(1); // hand1=[8,4,2]=14, advance → round ends
+
+    expect(p.hands[1].getCards()).toHaveLength(3);
+    expect(table.phase).toBe('ROUND_RESULT');
+  });
+});
+
 // ── Strategy advisor recommends split on Aces and 8s ─────────────────────────
 
 describe('BasicStrategyAdvisor — split recommendations', () => {
@@ -543,6 +623,112 @@ describe('WebSocket — SPLIT', () => {
     expect(gs2.payload.phase).toBe('ROUND_RESULT');
     expect(rr.event).toBe('ROUND_RESULT');
     expect(rr.payload.outcomes[0].handResults).toHaveLength(2);
+  });
+});
+
+// P=8,8; D=7,K=17; split: hand0=[8,3]; double hand0: gets 2→[8,3,2]=13;
+// advance hand1: gets 4→[8,4]; double hand1: gets 2→[8,4,2]=14; both lose
+function splitDoubleDownWsShoe() {
+  return makeStackedShoe([
+    c('8'), c('7'), c('8'), c('K', 'diamonds'),
+    c('3'),   // split: hand0=[8,3]
+    c('2'),   // double hand0: [8,3,2]=13
+    c('4'),   // advance: hand1 gets [8,4]=12
+    c('2'),   // double hand1: [8,4,2]=14
+  ]);
+}
+
+describe('WebSocket — DOUBLE_DOWN on split hands', () => {
+  let httpServer, port, client;
+
+  beforeAll(async () => {
+    ({ httpServer, port } = await startServer(splitDoubleDownWsShoe()));
+    client = await openClient(port);
+
+    action(client, 'JOIN', { name: 'Alice' });
+    await collectMsgs(client, 2);
+    action(client, 'BUY_CHIPS', { amount: 500 });
+    await collectMsgs(client, 1);
+    action(client, 'PLACE_BET', { amount: 50 });
+    await collectMsgs(client, 1);
+    // SPLIT
+    action(client, 'SPLIT');
+    await collectMsgs(client, 1); // GAME_STATE after split
+  });
+
+  afterAll(async () => { client.close(); await stopServer(httpServer); });
+
+  test('canDoubleDown true on hand0 right after split', async () => {
+    // The GAME_STATE was already consumed in beforeAll — re-verify via DOUBLE_DOWN response
+    // (canDoubleDown was true or DOUBLE_DOWN would have returned ERROR)
+    const p = collectMsgs(client, 1);
+    action(client, 'DOUBLE_DOWN');
+    const [gs] = await p;
+    expect(gs.event).toBe('GAME_STATE'); // not ERROR — double down succeeded
+    const alice = gs.payload.players[0];
+    expect(alice.hands[0].cards).toHaveLength(3); // hand0 received exactly 1 more card
+    // _advanceHand dealt second card to hand1
+    expect(alice.hands[1].cards).toHaveLength(2);
+    expect(alice.activeHandIndex).toBe(1);
+    expect(gs.payload.canDoubleDown).toBe(true); // hand1=[8,4], 2 cards — can double
+  });
+
+  test('canDoubleDown true on hand1 after advancing; DOUBLE_DOWN completes round', async () => {
+    const p = collectMsgs(client, 2); // GAME_STATE(ROUND_RESULT) + ROUND_RESULT
+    action(client, 'DOUBLE_DOWN');
+    const [gs, rr] = await p;
+    expect(gs.event).toBe('GAME_STATE');
+    expect(gs.payload.phase).toBe('ROUND_RESULT');
+    const alice = gs.payload.players[0];
+    expect(alice.hands[1].cards).toHaveLength(3); // hand1 received exactly 1 more card
+    // Buy 500, bet 50 (→450), split (→400), DD hand0 (→350), DD hand1 (→300); both lose
+    expect(alice.chipBalance).toBe(300);
+    expect(rr.payload.outcomes[0].handResults).toHaveLength(2);
+  });
+});
+
+// P=3+4=7; HIT gets 4 → [3,4,4]=11 (3 cards); STAND
+// Review: STAND on 3-card 11 should recommend 'hit' (degraded from 'double')
+function hitTo11Shoe() {
+  return makeStackedShoe([
+    c('3'), c('5'), c('4'), c('K'),  // P=[3,4]=7, D=[5,K]=15
+    c('4'),                          // HIT: P=[3,4,4]=11
+    c('2'),                          // dealer hits: D=[5,K,2]=17
+  ]);
+}
+
+describe('WebSocket — review recommendation for 3-card hand', () => {
+  let httpServer, port, client;
+
+  beforeAll(async () => {
+    ({ httpServer, port } = await startServer(hitTo11Shoe()));
+    client = await openClient(port);
+
+    action(client, 'JOIN', { name: 'Alice' });
+    await collectMsgs(client, 2);
+    action(client, 'BUY_CHIPS', { amount: 500 });
+    await collectMsgs(client, 1);
+    action(client, 'PLACE_BET', { amount: 50 });
+    await collectMsgs(client, 1);
+  });
+
+  afterAll(async () => { client.close(); await stopServer(httpServer); });
+
+  test('STAND on 3-card total-11 reviews as "hit" not "double"', async () => {
+    action(client, 'HIT'); // [3,4] → [3,4,4]=11
+    await collectMsgs(client, 1);
+
+    const p = collectMsgs(client, 2); // GAME_STATE(ROUND_RESULT) + ROUND_RESULT
+    action(client, 'STAND');
+    const [, rr] = await p;
+
+    const log = rr.payload.outcomes[0].actionLog;
+    // First action: HIT on [3,4]=7 → recommendation 'hit' (hard 7)
+    expect(log[0].action).toBe('hit');
+    expect(log[0].recommendation).toBe('hit');
+    // Second action: STAND on [3,4,4]=11 → recommendation must NOT be 'double'
+    expect(log[1].action).toBe('stand');
+    expect(log[1].recommendation).toBe('hit'); // degraded from 'double'
   });
 });
 
