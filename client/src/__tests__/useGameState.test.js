@@ -1,0 +1,107 @@
+import { renderHook, act } from '@testing-library/react';
+import { useGameState } from '../hooks/useGameState';
+
+// Capture the message listener so tests can push fake server events.
+let capturedListener = null;
+const mockSendMessage = jest.fn();
+const mockSetListener = jest.fn((fn) => { capturedListener = fn; });
+
+jest.mock('../hooks/useWebSocket', () => ({
+  useWebSocket: () => ({
+    connected: true,
+    sendMessage: mockSendMessage,
+    setListener: mockSetListener,
+  }),
+}));
+
+function push(event, payload) {
+  act(() => { capturedListener({ event, payload }); });
+}
+
+function gameState(phase, chipBalance, currentBet, seat = 1) {
+  return {
+    phase,
+    players: [{ seat, chipBalance, currentBet }],
+  };
+}
+
+beforeEach(() => {
+  capturedListener = null;
+  mockSendMessage.mockClear();
+  mockSetListener.mockClear();
+});
+
+describe('useGameState — preRoundBalance snapshot', () => {
+  test('captures preRoundBalance on first PLAYING event only', () => {
+    const { result } = renderHook(() => useGameState());
+
+    // Player joins so localSeat is set
+    push('JOINED', { seat: 1 });
+    expect(result.current.localSeat).toBe(1);
+
+    // Round starts: chipBalance=1100, currentBet=100 → preRoundBalance should be 1200
+    push('GAME_STATE', gameState('PLAYING', 1100, 100));
+    expect(result.current.preRoundBalance).toBe(1200);
+
+    // Player splits: chipBalance drops to 1000, but currentBet is still bets[0]=100.
+    // preRoundBalance must NOT be updated — it should stay at 1200.
+    push('GAME_STATE', gameState('PLAYING', 1000, 100));
+    expect(result.current.preRoundBalance).toBe(1200);
+
+    // Player doubles on hand 0: chipBalance=900, currentBet=200.
+    // preRoundBalance must still be 1200.
+    push('GAME_STATE', gameState('PLAYING', 900, 200));
+    expect(result.current.preRoundBalance).toBe(1200);
+  });
+
+  test('net gain displays correctly after split + double-down win', () => {
+    const { result } = renderHook(() => useGameState());
+
+    push('JOINED', { seat: 1 });
+    push('GAME_STATE', gameState('PLAYING', 1100, 100)); // preRoundBalance = 1200
+
+    // Split: 1000 chips, bets[0]=100
+    push('GAME_STATE', gameState('PLAYING', 1000, 100));
+    // Double hand 0: 900 chips, bets[0]=200
+    push('GAME_STATE', gameState('PLAYING', 900, 200));
+
+    // Both hands win → settlement: hand0 bet=200→win 400, hand1 bet=100→win 200 → balance=1500
+    push('GAME_STATE', gameState('ROUND_RESULT', 1500, 0));
+
+    // Net = 1500 − 1200 = +300, not +400
+    expect(result.current.preRoundBalance).toBe(1200);
+    expect(result.current.gameState.players[0].chipBalance - result.current.preRoundBalance).toBe(300);
+  });
+
+  test('preRoundBalance resets to null after WAITING', () => {
+    const { result } = renderHook(() => useGameState());
+
+    push('JOINED', { seat: 1 });
+    push('GAME_STATE', gameState('PLAYING', 1100, 100));
+    expect(result.current.preRoundBalance).toBe(1200);
+
+    push('GAME_STATE', gameState('WAITING', 1500, 0));
+    expect(result.current.preRoundBalance).toBeNull();
+  });
+
+  test('captures fresh preRoundBalance on the next round after reset', () => {
+    const { result } = renderHook(() => useGameState());
+
+    push('JOINED', { seat: 1 });
+
+    // Round 1
+    push('GAME_STATE', gameState('PLAYING', 1100, 100));
+    expect(result.current.preRoundBalance).toBe(1200);
+
+    push('GAME_STATE', gameState('WAITING', 1500, 0));
+    expect(result.current.preRoundBalance).toBeNull();
+
+    // Round 2: player has 1500, bets 200 → chipBalance=1300
+    push('GAME_STATE', gameState('PLAYING', 1300, 200));
+    expect(result.current.preRoundBalance).toBe(1500);
+
+    // Confirm a mid-round update does not change it
+    push('GAME_STATE', gameState('PLAYING', 1100, 200));
+    expect(result.current.preRoundBalance).toBe(1500);
+  });
+});
