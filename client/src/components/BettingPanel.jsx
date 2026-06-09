@@ -7,8 +7,27 @@ export function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet }) {
   const [betAmount, setBetAmount] = useState(0);
   const me = gameState?.players?.find(p => p.seat === localSeat) ?? gameState?.players?.[0];
   const balance = me?.chipBalance ?? 0;
+  const betPlaced = (me?.currentBet ?? 0) > 0;
+  const others = gameState?.players?.filter(p => p.seat !== me?.seat) ?? [];
+  const waitingFor = others.filter(p => p.currentBet === 0).map(p => p.name);
 
   const addToBet = (amt) => setBetAmount(b => Math.min(b + amt, balance));
+
+  if (betPlaced) {
+    return (
+      <div style={{ padding: '1.5rem', maxWidth: '440px', margin: '3rem auto', textAlign: 'center' }}>
+        <h2>Bet Placed</h2>
+        <p style={{ fontSize: '1.1rem' }}>
+          Your bet: <strong>{me.currentBet}</strong> &nbsp;|&nbsp; Chips remaining: <strong>{balance}</strong>
+        </p>
+        <p style={{ color: '#aaa', marginTop: '1rem' }}>
+          {waitingFor.length > 0
+            ? `Waiting for ${waitingFor.join(', ')} to bet…`
+            : 'All bets placed — starting round…'}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div style={{ padding: '1.5rem', maxWidth: '440px', margin: '3rem auto', textAlign: 'center' }}>
