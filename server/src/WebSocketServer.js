@@ -82,7 +82,7 @@ class WebSocketServer {
     if (table.isFull()) {
       return this._tm.send(socket, 'TABLE_FULL', { message: 'Table is full.' });
     }
-    if (table.phase === TablePhase.PLAYING || table.phase === TablePhase.BETTING) {
+    if (table.phase === TablePhase.PLAYING) {
       return this._tm.sendError(socket, 'Round in progress — wait for the next round.');
     }
 
@@ -102,6 +102,10 @@ class WebSocketServer {
     });
 
     this._tm.broadcastExcept(socket, 'PLAYER_JOINED', { seat, name: player.name });
+
+    if (table.phase === TablePhase.BETTING) {
+      this._tm.send(socket, 'GAME_STATE', this._buildGameState());
+    }
   }
 
   _handleHit(socket) {

@@ -6,6 +6,7 @@ const WS_URL = 'ws://localhost:8080';
 export function useGameState() {
   const { connected, sendMessage, setListener } = useWebSocket(WS_URL);
   const [screen, setScreen] = useState('join');
+  const [joinError, setJoinError] = useState(null);
   const [gameState, setGameState] = useState(null);
   const [roundResult, setRoundResult] = useState(null);
   const [reshuffled, setReshuffled] = useState(false);
@@ -20,8 +21,12 @@ export function useGameState() {
       switch (msg.event) {
       case 'JOINED':
         setScreen('game');
+        setJoinError(null);
         setLocalSeat(msg.payload.seat);
         localSeatRef.current = msg.payload.seat;
+        break;
+      case 'ERROR':
+        setJoinError(msg.payload.message);
         break;
       case 'GAME_STATE': {
         const gs = msg.payload;
@@ -54,6 +59,7 @@ export function useGameState() {
   return {
     screen,
     connected,
+    joinError,
     gameState,
     roundResult,
     reshuffled,
