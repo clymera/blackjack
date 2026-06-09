@@ -46,6 +46,11 @@ export function PlayerSeat({ player, isActive, isLocal }) {
         )}
       </div>
       <HandDisplay cards={player.cards} />
+      {player.currentBet > 0 && (
+        <div style={{ marginTop: '0.35rem', fontSize: '0.75rem', color: '#f0a500' }}>
+          Bet: {player.currentBet}
+        </div>
+      )}
     </div>
   );
 }

@@ -1,12 +1,13 @@
-import { useState } from 'react';
 import { DealerArea } from './DealerArea';
 import { PlayerSeat } from './PlayerSeat';
 import { ActionBar } from './ActionBar';
 import { ShoeStatus } from './ShoeStatus';
 import { HintTooltip } from './HintTooltip';
 import { FeedbackPanel } from './FeedbackPanel';
+import { BettingPanel } from './BettingPanel';
+import { ChipDisplay } from './ChipDisplay';
 
-// ── Lobby (no game state yet, or between rounds) ─────────────────────────────
+// ── Lobby (WAITING phase) ─────────────────────────────────────────────────────
 
 function Lobby({ gameState, onReady }) {
   const players = gameState?.players ?? [];
@@ -25,52 +26,34 @@ function Lobby({ gameState, onReady }) {
   );
 }
 
-// ── Betting phase ────────────────────────────────────────────────────────────
+// ── Out of chips modal ────────────────────────────────────────────────────────
 
-function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet }) {
-  const [betAmount, setBetAmount] = useState(0);
-  const me = gameState?.players?.find(p => p.seat === localSeat) ?? gameState?.players?.[0];
-  const balance = me?.chipBalance ?? 0;
-
-  const addToBet = (amt) => setBetAmount(b => Math.min(b + amt, balance));
-
+function OutOfChipsModal({ onBuyChips, onLeave }) {
   return (
-    <div style={{ padding: '1.5rem', maxWidth: '420px', margin: '3rem auto', textAlign: 'center' }}>
-      <h2>Place Your Bet</h2>
-      <p style={{ fontSize: '1.1rem' }}>Chips: <strong>{balance}</strong></p>
-
-      <div style={{ marginBottom: '1rem' }}>
-        <span style={{ color: '#aaa', fontSize: '0.85rem', marginRight: '0.5rem' }}>Buy:</span>
-        {[100, 500, 1000].map(amt => (
-          <button key={amt} onClick={() => onBuyChips(amt)}
-            style={{ margin: '0 0.2rem', padding: '0.3rem 0.7rem' }}>
-            +{amt}
-          </button>
-        ))}
-      </div>
-
-      <p style={{ fontSize: '1rem' }}>Bet: <strong>{betAmount}</strong></p>
-      <div style={{ marginBottom: '1rem' }}>
-        {[10, 25, 50, 100].map(amt => (
-          <button key={amt} onClick={() => addToBet(amt)} disabled={balance === 0 || betAmount >= balance}
-            style={{ margin: '0 0.2rem', padding: '0.3rem 0.7rem' }}>
-            +{amt}
-          </button>
-        ))}
-        <button onClick={() => setBetAmount(balance)} disabled={balance === 0}
-          style={{ margin: '0 0.2rem', padding: '0.3rem 0.7rem' }}>
-          All In
-        </button>
-        <button onClick={() => setBetAmount(0)} disabled={betAmount === 0}
-          style={{ margin: '0 0.2rem', padding: '0.3rem 0.7rem' }}>
-          Clear
+    <div style={{
+      position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.75)',
+      display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 100,
+    }}>
+      <div style={{
+        background: '#1a1a2e', border: '1px solid #2a2a3e', borderRadius: '10px',
+        padding: '2rem', textAlign: 'center', maxWidth: '340px',
+      }}>
+        <h3 style={{ marginTop: 0 }}>Out of Chips!</h3>
+        <p style={{ color: '#aaa' }}>Buy more to keep playing.</p>
+        <div style={{ marginBottom: '1.25rem' }}>
+          {[100, 500, 1000].map(amt => (
+            <button key={amt} onClick={() => onBuyChips(amt)}
+              style={{ margin: '0 0.3rem', padding: '0.4rem 0.9rem', fontSize: '0.95rem' }}>
+              +{amt}
+            </button>
+          ))}
+        </div>
+        <button onClick={onLeave}
+          style={{ color: '#888', background: 'transparent', border: '1px solid #555',
+            padding: '0.4rem 1.2rem', borderRadius: '4px', cursor: 'pointer' }}>
+          Leave Table
         </button>
       </div>
-
-      <button onClick={() => onPlaceBet(betAmount)} disabled={betAmount === 0}
-        style={{ fontSize: '1.1rem', padding: '0.6rem 2rem' }}>
-        Place Bet
-      </button>
     </div>
   );
 }
@@ -105,9 +88,9 @@ function PlayerList({ players, activeSeat, localSeat }) {
   );
 }
 
-// ── Round result banner for the local player ─────────────────────────────────
+// ── Round result banner ───────────────────────────────────────────────────────
 
-function ResultBanner({ myResult, dealerScore, playerName }) {
+function ResultBanner({ myResult, dealerScore, playerName, preRoundBalance }) {
   if (!myResult) return null;
   const labels = {
     win:       '🏆 You win!',
@@ -115,12 +98,22 @@ function ResultBanner({ myResult, dealerScore, playerName }) {
     push:      '🤝 Push.',
     blackjack: '🃏 Blackjack!',
   };
+  const netChange = preRoundBalance != null ? myResult.chipBalance - preRoundBalance : null;
   return (
     <div style={{ marginTop: '1rem', padding: '0.75rem', background: '#1a1a1a', borderRadius: '6px' }}>
       <strong>{labels[myResult.outcome]}</strong>
       <span style={{ marginLeft: '0.5rem', color: '#aaa', fontSize: '0.85rem' }}>
         ({playerName}: {myResult.playerScore} — Dealer: {dealerScore})
       </span>
+      {netChange !== null && (
+        <span style={{
+          marginLeft: '0.75rem',
+          fontWeight: 'bold',
+          color: netChange > 0 ? '#4caf50' : netChange < 0 ? '#f44336' : '#aaa',
+        }}>
+          {netChange > 0 ? '+' : ''}{netChange} chips
+        </span>
+      )}
       <FeedbackPanel actionLog={myResult.actionLog} />
     </div>
   );
@@ -128,7 +121,7 @@ function ResultBanner({ myResult, dealerScore, playerName }) {
 
 // ── Main GameTable ────────────────────────────────────────────────────────────
 
-export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat, onReady, onBuyChips, onPlaceBet, onHit, onStand, onHint, onNewRound }) {
+export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat, preRoundBalance, onReady, onBuyChips, onPlaceBet, onHit, onStand, onHint, onNewRound, onLeave }) {
   if (!gameState || gameState.phase === 'WAITING') {
     return <Lobby gameState={gameState} onReady={onReady} />;
   }
@@ -143,13 +136,19 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
   const isPlayerTurn = phase === 'PLAYING' && activeSeat === localSeat;
   const myResult = roundResult?.outcomes?.find(o => o.seat === localSeat)
     ?? roundResult?.outcomes?.[0];
+  const showOutOfChips = isRoundOver && (me?.chipBalance ?? 0) === 0;
 
   return (
     <div style={{ display: 'flex', gap: '1.5rem', padding: '1rem', maxWidth: '960px', margin: '0 auto' }}>
 
+      {showOutOfChips && <OutOfChipsModal onBuyChips={onBuyChips} onLeave={onLeave} />}
+
       {/* ── main table area ── */}
       <div style={{ flex: 1, minWidth: 0 }}>
-        <h2 style={{ marginTop: 0 }}>Blackjack</h2>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: '1rem', marginBottom: '0.5rem' }}>
+          <h2 style={{ margin: 0 }}>Blackjack</h2>
+          {me && <ChipDisplay balance={me.chipBalance} prevBalance={isRoundOver ? preRoundBalance : null} />}
+        </div>
 
         {/* Dealer */}
         <div style={{ marginBottom: '1.5rem' }}>
@@ -172,6 +171,7 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
           myResult={myResult}
           dealerScore={roundResult?.dealerScore}
           playerName={me?.name}
+          preRoundBalance={preRoundBalance}
         />
 
         <HintTooltip hint={hint} />
