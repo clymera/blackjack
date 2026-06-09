@@ -7,8 +7,56 @@ const STATUS_BADGES = {
   standing:  { label: 'Standing',  bg: '#1a3a5c' },
 };
 
+function SingleHand({ hand, isActiveHand, isSplit }) {
+  // Only show per-hand status badge inside split hands — single-hand badge lives in the header.
+  const badge = isSplit ? STATUS_BADGES[hand.status] : null;
+  return (
+    <div style={{
+      flex: 1,
+      padding: isSplit ? '0.4rem 0.5rem' : 0,
+      border: isSplit ? `1px solid ${isActiveHand ? '#3d8b3d' : '#333'}` : 'none',
+      borderRadius: isSplit ? '4px' : 0,
+      background: isSplit && isActiveHand ? '#0a1f0a' : 'transparent',
+    }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginBottom: '0.3rem', flexWrap: 'wrap' }}>
+        <ScoreBadge score={hand.score} />
+        {badge && (
+          <span
+            data-testid={`status-badge-${hand.status}`}
+            style={{
+              fontSize: '0.7rem',
+              padding: '0.15rem 0.45rem',
+              background: badge.bg,
+              borderRadius: '4px',
+              color: '#fff',
+              fontWeight: 'bold',
+            }}
+          >
+            {badge.label}
+          </span>
+        )}
+        {isSplit && isActiveHand && (
+          <span style={{ fontSize: '0.65rem', color: '#3d8b3d', fontWeight: 'bold' }}>▶</span>
+        )}
+      </div>
+      <HandDisplay cards={hand.cards} />
+      {hand.bet > 0 && (
+        <div style={{ marginTop: '0.25rem', fontSize: '0.75rem', color: '#f0a500' }}>
+          Bet: {hand.bet}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function PlayerSeat({ player, isActive, isLocal }) {
-  const badge = STATUS_BADGES[player.status];
+  const hasSplit = player.hands && player.hands.length > 1;
+
+  // For single-hand players, synthesise a hand object from top-level fields
+  // so SingleHand can be used uniformly.
+  const hands = hasSplit
+    ? player.hands
+    : [{ cards: player.cards, score: player.score, bet: player.currentBet, status: player.status }];
 
   return (
     <div
@@ -18,7 +66,7 @@ export function PlayerSeat({ player, isActive, isLocal }) {
         background: isActive ? '#0f2d0f' : '#111827',
         border: `2px solid ${isActive ? '#3d8b3d' : '#2a2a3e'}`,
         borderRadius: '8px',
-        minWidth: '150px',
+        minWidth: hasSplit ? '280px' : '150px',
         transition: 'border-color 0.2s',
       }}
     >
@@ -27,33 +75,40 @@ export function PlayerSeat({ player, isActive, isLocal }) {
           {player.name}
           {isLocal && <span style={{ color: '#7ab', fontWeight: 'normal', fontSize: '0.8rem' }}> (you)</span>}
         </span>
-        <ScoreBadge score={player.score} />
-        {badge && (
+        {!hasSplit && STATUS_BADGES[player.status] && (
           <span
             data-testid={`status-badge-${player.status}`}
             style={{
               fontSize: '0.7rem',
               padding: '0.15rem 0.45rem',
-              background: badge.bg,
+              background: STATUS_BADGES[player.status].bg,
               borderRadius: '4px',
               color: '#fff',
               fontWeight: 'bold',
               letterSpacing: '0.03em',
             }}
           >
-            {badge.label}
+            {STATUS_BADGES[player.status].label}
           </span>
         )}
       </div>
-      <HandDisplay cards={player.cards} />
-      {player.sittingOut
-        ? <div style={{ marginTop: '0.35rem', fontSize: '0.75rem', color: '#888' }}>Sitting Out</div>
-        : player.currentBet > 0 && (
-          <div style={{ marginTop: '0.35rem', fontSize: '0.75rem', color: '#f0a500' }}>
-            Bet: {player.currentBet}
-          </div>
-        )
-      }
+
+      {player.sittingOut ? (
+        <div style={{ fontSize: '0.75rem', color: '#888' }}>Sitting Out</div>
+      ) : hasSplit ? (
+        <div style={{ display: 'flex', gap: '0.5rem' }}>
+          {hands.map((hand, i) => (
+            <SingleHand
+              key={i}
+              hand={hand}
+              isActiveHand={isActive && i === player.activeHandIndex}
+              isSplit={true}
+            />
+          ))}
+        </div>
+      ) : (
+        <SingleHand hand={hands[0]} isActiveHand={false} isSplit={false} />
+      )}
     </div>
   );
 }

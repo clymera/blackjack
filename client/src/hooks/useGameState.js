@@ -72,6 +72,8 @@ export function useGameState() {
     sitOut: () => sendMessage('SIT_OUT'),
     hit: () => { setHint(null); sendMessage('HIT'); },
     stand: () => { setHint(null); sendMessage('STAND'); },
+    doubleDown: () => { setHint(null); sendMessage('DOUBLE_DOWN'); },
+    split: () => { setHint(null); sendMessage('SPLIT'); },
     requestHint: () => sendMessage('HINT_REQUEST'),
     newRound: () => { setRoundResult(null); setHint(null); sendMessage('NEW_ROUND'); },
     leaveTable: () => window.location.reload(),
