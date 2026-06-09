@@ -56,3 +56,35 @@ describe('BettingPanel', () => {
     expect(onBuyChips).toHaveBeenCalledWith(500);
   });
 });
+
+describe('BettingPanel — waiting state', () => {
+  function makeMultiState(p1Bet, p2Bet) {
+    return {
+      players: [
+        { seat: 1, name: 'Alice', chipBalance: 500 - p1Bet, currentBet: p1Bet, cards: [], score: 0, status: 'playing' },
+        { seat: 2, name: 'Bob',   chipBalance: 500 - p2Bet, currentBet: p2Bet, cards: [], score: 0, status: 'playing' },
+      ],
+    };
+  }
+
+  test('shows waiting message after local player places bet', () => {
+    render(<BettingPanel gameState={makeMultiState(50, 0)} localSeat={1} onBuyChips={() => {}} onPlaceBet={() => {}} />);
+    expect(screen.getByText(/waiting for bob/i)).toBeInTheDocument();
+  });
+
+  test('shows bet amount and remaining chips in waiting state', () => {
+    render(<BettingPanel gameState={makeMultiState(50, 0)} localSeat={1} onBuyChips={() => {}} onPlaceBet={() => {}} />);
+    expect(screen.getByText(/your bet/i)).toHaveTextContent('50');
+    expect(screen.getByText(/chips remaining/i)).toHaveTextContent('450');
+  });
+
+  test('shows "starting round" message when all players have bet', () => {
+    render(<BettingPanel gameState={makeMultiState(50, 25)} localSeat={1} onBuyChips={() => {}} onPlaceBet={() => {}} />);
+    expect(screen.getByText(/starting round/i)).toBeInTheDocument();
+  });
+
+  test('hides bet controls in waiting state', () => {
+    render(<BettingPanel gameState={makeMultiState(50, 0)} localSeat={1} onBuyChips={() => {}} onPlaceBet={() => {}} />);
+    expect(screen.queryByRole('button', { name: /place bet/i })).not.toBeInTheDocument();
+  });
+});
