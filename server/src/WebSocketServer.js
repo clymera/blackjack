@@ -44,6 +44,8 @@ class WebSocketServer {
     case 'JOIN':          return this._handleJoin(socket, payload);
     case 'HIT':           return this._handleHit(socket);
     case 'STAND':         return this._handleStand(socket);
+    case 'DOUBLE_DOWN':   return this._handleDoubleDown(socket);
+    case 'SPLIT':         return this._handleSplit(socket);
     case 'NEW_ROUND':     return this._handleNewRound(socket);
     case 'BUY_CHIPS':     return this._handleBuyChips(socket, payload);
     case 'PLACE_BET':     return this._handlePlaceBet(socket, payload);
@@ -145,6 +147,53 @@ class WebSocketServer {
     if (table.phase === TablePhase.ROUND_RESULT) this._settleRound();
     this._broadcastGameState();
     if (table.phase === TablePhase.ROUND_RESULT) this._broadcastRoundResult();
+  }
+
+  _handleDoubleDown(socket) {
+    const seat = this._tm.getSeat(socket);
+    if (seat === null) return this._tm.sendError(socket, 'Not in a game. Send JOIN first.');
+
+    const table = this._tm.table;
+    if (table.phase !== TablePhase.PLAYING) return this._tm.sendError(socket, 'No active round.');
+    if (table.activeSeat !== seat) return this._tm.sendError(socket, 'Not your turn.');
+    if (!table.canDoubleDown(seat)) {
+      return this._tm.sendError(socket, 'Double down not available.');
+    }
+
+    const player = table.getPlayer(seat);
+    try {
+      this._betting.doubleDown(player);
+    } catch (err) {
+      return this._tm.sendError(socket, err.message);
+    }
+
+    table.playerDoubleDown(seat);
+
+    if (table.phase === TablePhase.ROUND_RESULT) this._settleRound();
+    this._broadcastGameState();
+    if (table.phase === TablePhase.ROUND_RESULT) this._broadcastRoundResult();
+  }
+
+  _handleSplit(socket) {
+    const seat = this._tm.getSeat(socket);
+    if (seat === null) return this._tm.sendError(socket, 'Not in a game. Send JOIN first.');
+
+    const table = this._tm.table;
+    if (table.phase !== TablePhase.PLAYING) return this._tm.sendError(socket, 'No active round.');
+    if (table.activeSeat !== seat) return this._tm.sendError(socket, 'Not your turn.');
+    if (!table.canSplit(seat)) {
+      return this._tm.sendError(socket, 'Split not available.');
+    }
+
+    const player = table.getPlayer(seat);
+    try {
+      this._betting.placeSplitBet(player);
+    } catch (err) {
+      return this._tm.sendError(socket, err.message);
+    }
+
+    table.playerSplit(seat);
+    this._broadcastGameState();
   }
 
   _handleNewRound(socket) {
@@ -275,8 +324,9 @@ class WebSocketServer {
     const table = this._tm.table;
     for (const seat of table.getOccupiedSeats()) {
       const player = table.getPlayer(seat);
-      const outcome = table.getOutcome(seat);
-      if (outcome) this._betting.settleBet(player, outcome);
+      const outcomes = table.getOutcomes(seat);
+      if (!outcomes) continue;
+      outcomes.forEach((outcome, i) => this._betting.settleHand(player, outcome, i));
     }
   }
 
@@ -310,6 +360,8 @@ class WebSocketServer {
     return {
       phase: table.phase,
       activeSeat: table.activeSeat,
+      canDoubleDown: table.canDoubleDown(table.activeSeat),
+      canSplit: table.canSplit(table.activeSeat),
       players: this._serializePlayers(),
       dealer: {
         cards: dealerCards.map((c, i) =>
@@ -325,30 +377,44 @@ class WebSocketServer {
 
   _buildRoundResult() {
     const table = this._tm.table;
-    const outcomes = table.getOccupiedSeats().filter(seat => !table.getPlayer(seat).sittingOut).map(seat => {
-      const player = table.getPlayer(seat);
-      const actionLog = table.getActionLog(seat).map(entry => {
-        let recommendation = null;
-        if (entry.dealerUpCard) {
-          const h = new Hand();
-          entry.playerCards.forEach(c => h.addCard(new Card(c.suit, c.rank)));
-          recommendation = this._advisor.getRecommendation(
-            h, new Card(entry.dealerUpCard.suit, entry.dealerUpCard.rank)
-          );
-        }
-        return { action: entry.action, recommendation };
-      });
+    const outcomes = table.getOccupiedSeats()
+      .filter(seat => !table.getPlayer(seat).sittingOut)
+      .map(seat => {
+        const player = table.getPlayer(seat);
+        const seatOutcomes = table.getOutcomes(seat) || [];
 
-      return {
-        seat,
-        name: player.name,
-        outcome: table.getOutcome(seat),
-        playerScore: player.hand.getScore(),
-        playerHand: player.hand.getCards().map(c => ({ suit: c.suit, rank: c.rank })),
-        actionLog,
-        chipBalance: player.chipBalance,
-      };
-    });
+        const actionLog = table.getActionLog(seat).map(entry => {
+          let recommendation = null;
+          if (entry.dealerUpCard) {
+            const h = new Hand();
+            entry.playerCards.forEach(c => h.addCard(new Card(c.suit, c.rank)));
+            recommendation = this._advisor.getRecommendation(
+              h, new Card(entry.dealerUpCard.suit, entry.dealerUpCard.rank)
+            );
+          }
+          return { action: entry.action, recommendation };
+        });
+
+        // Per-hand results (for split hands, length > 1)
+        const handResults = player.hands.map((hand, i) => ({
+          outcome: seatOutcomes[i],
+          playerScore: hand.getScore(),
+          playerHand: hand.getCards().map(c => ({ suit: c.suit, rank: c.rank })),
+          bet: player.bets[i],
+        }));
+
+        return {
+          seat,
+          name: player.name,
+          // Primary outcome / hand for backwards compat
+          outcome: seatOutcomes[0],
+          playerScore: player.hands[0].getScore(),
+          playerHand: player.hands[0].getCards().map(c => ({ suit: c.suit, rank: c.rank })),
+          actionLog,
+          chipBalance: player.chipBalance,
+          handResults,
+        };
+      });
 
     return {
       outcomes,
@@ -361,15 +427,24 @@ class WebSocketServer {
     const table = this._tm.table;
     return table.getOccupiedSeats().map(seat => {
       const player = table.getPlayer(seat);
+      const hands = player.hands.map((h, i) => ({
+        cards: h.getCards().map(c => ({ suit: c.suit, rank: c.rank })),
+        score: h.getScore(),
+        bet: player.bets[i],
+        status: player.handStatuses[i],
+      }));
       return {
         seat,
         name: player.name,
-        cards: player.hand.getCards().map(c => ({ suit: c.suit, rank: c.rank })),
-        score: player.hand.getScore(),
+        // Top-level cards/score/currentBet refer to the primary hand (backwards compat).
+        cards: hands[0].cards,
+        score: hands[0].score,
+        currentBet: player.bets[0],
         status: player.status,
         chipBalance: player.chipBalance,
-        currentBet: player.currentBet,
         sittingOut: player.sittingOut,
+        activeHandIndex: player._activeHandIdx,
+        hands,
       };
     });
   }
