@@ -74,6 +74,9 @@ class Table {
       throw new Error('Round already in progress');
     if (this.getOccupiedSeats().length === 0) throw new Error('No players at table');
 
+    const activeSeats = this.getOccupiedSeats().filter(s => !this._seats[s - 1].sittingOut);
+    if (activeSeats.length === 0) throw new Error('No active players — all are sitting out');
+
     this._dealer.reset();
     this._actionLogs = {};
     this._outcomes = {};
@@ -83,18 +86,26 @@ class Table {
       this._actionLogs[seat] = [];
     }
 
-    // Standard deal: each player card-1, dealer card-1, each player card-2, dealer card-2
+    // Sitting-out players are reset but not dealt in — mark them as standing so they're
+    // excluded from the turn order without needing a separate status value.
     for (const seat of this.getOccupiedSeats()) {
+      if (this._seats[seat - 1].sittingOut) {
+        this._seats[seat - 1].status = PlayerStatus.STANDING;
+      }
+    }
+
+    // Standard deal: each active player card-1, dealer card-1, each active player card-2, dealer card-2
+    for (const seat of activeSeats) {
       this._seats[seat - 1].receiveCard(this._shoe.deal());
     }
     this._dealer.receiveCard(this._shoe.deal());
-    for (const seat of this.getOccupiedSeats()) {
+    for (const seat of activeSeats) {
       this._seats[seat - 1].receiveCard(this._shoe.deal());
     }
     this._dealer.receiveCard(this._shoe.deal());
 
     this._phase = TablePhase.PLAYING;
-    this._activeSeat = this.getOccupiedSeats()[0];
+    this._activeSeat = activeSeats[0];
     this._skipAutoPassingSeats();
   }
 
@@ -122,6 +133,9 @@ class Table {
     this._activeSeat = null;
     this._outcomes = {};
     this._actionLogs = {};
+    for (const seat of this.getOccupiedSeats()) {
+      this._seats[seat - 1].sittingOut = false;
+    }
   }
 
   // ── shoe delegation ──────────────────────────────────────────────────────────
@@ -208,6 +222,7 @@ class Table {
 
     for (const seat of this.getOccupiedSeats()) {
       const player = this._seats[seat - 1];
+      if (player.sittingOut) continue;
       let outcome;
 
       if (player.status === PlayerStatus.BLACKJACK) {

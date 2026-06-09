@@ -1,5 +1,5 @@
 const ws = require('ws');
-const { Player } = require('./domain/Player');
+const { Player, PlayerStatus } = require('./domain/Player');
 const { Hand } = require('./domain/Hand');
 const { Card } = require('./domain/Card');
 const { TablePhase } = require('./domain/Table');
@@ -47,6 +47,7 @@ class WebSocketServer {
     case 'NEW_ROUND':     return this._handleNewRound(socket);
     case 'BUY_CHIPS':     return this._handleBuyChips(socket, payload);
     case 'PLACE_BET':     return this._handlePlaceBet(socket, payload);
+    case 'SIT_OUT':       return this._handleSitOut(socket);
     case 'HINT_REQUEST':  return this._handleHintRequest(socket);
     default:
       return this._tm.sendError(socket, `Unknown event: "${msg.event}".`);
@@ -81,9 +82,6 @@ class WebSocketServer {
     if (table.isFull()) {
       return this._tm.send(socket, 'TABLE_FULL', { message: 'Table is full.' });
     }
-    if (table.phase === TablePhase.PLAYING) {
-      return this._tm.sendError(socket, 'Round in progress — wait for the next round.');
-    }
 
     const player = new Player(name.trim());
     const seat = table.addPlayer(player);
@@ -106,6 +104,15 @@ class WebSocketServer {
       table.startBetting();
       this._broadcastGameState();
     } else if (table.phase === TablePhase.BETTING) {
+      this._tm.send(socket, 'GAME_STATE', this._buildGameState());
+    } else {
+      // PLAYING or ROUND_RESULT — new player spectates current round, joins next
+      if (table.phase === TablePhase.PLAYING) {
+        // Mark as sitting out so they're excluded from the active turn order
+        const p = table.getPlayer(seat);
+        p.sittingOut = true;
+        p.status = PlayerStatus.STANDING;
+      }
       this._tm.send(socket, 'GAME_STATE', this._buildGameState());
     }
   }
@@ -201,6 +208,35 @@ class WebSocketServer {
     }
   }
 
+  _handleSitOut(socket) {
+    const seat = this._tm.getSeat(socket);
+    if (seat === null) return this._tm.sendError(socket, 'Not in a game. Send JOIN first.');
+
+    const table = this._tm.table;
+    if (table.phase !== TablePhase.BETTING) {
+      return this._tm.send(socket, 'PHASE_ERROR', {
+        message: 'SIT_OUT is only valid during the betting phase.',
+        currentPhase: table.phase,
+      });
+    }
+
+    const remainingActive = table.getOccupiedSeats().filter(s => {
+      const p = table.getPlayer(s);
+      return s !== seat && !p.sittingOut;
+    });
+    if (remainingActive.length === 0) {
+      return this._tm.sendError(socket, 'At least one player must bet. Cannot sit out.');
+    }
+
+    table.getPlayer(seat).sittingOut = true;
+
+    if (this._allBetsPlaced()) {
+      this._startRound();
+    } else {
+      this._broadcastGameState();
+    }
+  }
+
   _handleHintRequest(socket) {
     const seat = this._tm.getSeat(socket);
     if (seat === null) return this._tm.sendError(socket, 'Not in a game. Send JOIN first.');
@@ -247,7 +283,13 @@ class WebSocketServer {
   _allBetsPlaced() {
     const table = this._tm.table;
     const seats = table.getOccupiedSeats();
-    return seats.length > 0 && seats.every(s => table.getPlayer(s).currentBet > 0);
+    if (seats.length === 0) return false;
+    const hasBet = seats.some(s => table.getPlayer(s).currentBet > 0);
+    const allReady = seats.every(s => {
+      const p = table.getPlayer(s);
+      return p.currentBet > 0 || p.sittingOut;
+    });
+    return hasBet && allReady;
   }
 
   // ── serialization & broadcast ─────────────────────────────────────────────────
@@ -283,7 +325,7 @@ class WebSocketServer {
 
   _buildRoundResult() {
     const table = this._tm.table;
-    const outcomes = table.getOccupiedSeats().map(seat => {
+    const outcomes = table.getOccupiedSeats().filter(seat => !table.getPlayer(seat).sittingOut).map(seat => {
       const player = table.getPlayer(seat);
       const actionLog = table.getActionLog(seat).map(entry => {
         let recommendation = null;
@@ -327,6 +369,7 @@ class WebSocketServer {
         status: player.status,
         chipBalance: player.chipBalance,
         currentBet: player.currentBet,
+        sittingOut: player.sittingOut,
       };
     });
   }

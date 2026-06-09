@@ -3,15 +3,32 @@ import { useState } from 'react';
 const BUY_AMOUNTS = [100, 500, 1000];
 const BET_INCREMENTS = [10, 25, 50, 100];
 
-export function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet }) {
+export function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet, onSitOut }) {
   const [betAmount, setBetAmount] = useState(0);
   const me = gameState?.players?.find(p => p.seat === localSeat) ?? gameState?.players?.[0];
   const balance = me?.chipBalance ?? 0;
   const betPlaced = (me?.currentBet ?? 0) > 0;
+  const isSittingOut = me?.sittingOut ?? false;
   const others = gameState?.players?.filter(p => p.seat !== me?.seat) ?? [];
-  const waitingFor = others.filter(p => p.currentBet === 0).map(p => p.name);
+  const waitingFor = others.filter(p => p.currentBet === 0 && !p.sittingOut).map(p => p.name);
 
   const addToBet = (amt) => setBetAmount(b => Math.min(b + amt, balance));
+
+  if (isSittingOut) {
+    return (
+      <div style={{ padding: '1.5rem', maxWidth: '440px', margin: '3rem auto', textAlign: 'center' }}>
+        <h2>Sitting Out</h2>
+        <p style={{ color: '#aaa', marginTop: '0.5rem' }}>
+          You&apos;re sitting out this hand. You&apos;ll rejoin automatically next round.
+        </p>
+        <p style={{ color: '#888', marginTop: '1rem', fontSize: '0.9rem' }}>
+          {waitingFor.length > 0
+            ? `Waiting for ${waitingFor.join(', ')} to bet…`
+            : 'All bets placed — starting round…'}
+        </p>
+      </div>
+    );
+  }
 
   if (betPlaced) {
     return (
@@ -77,6 +94,25 @@ export function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet }) {
       >
         Place Bet
       </button>
+
+      {onSitOut && (
+        <div style={{ marginTop: '1.5rem' }}>
+          <button
+            onClick={onSitOut}
+            style={{
+              background: 'transparent',
+              border: '1px solid #555',
+              color: '#888',
+              padding: '0.4rem 1.2rem',
+              borderRadius: '4px',
+              cursor: 'pointer',
+              fontSize: '0.85rem',
+            }}
+          >
+            Sit Out This Hand
+          </button>
+        </div>
+      )}
     </div>
   );
 }

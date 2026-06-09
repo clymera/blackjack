@@ -69,6 +69,7 @@ export function useGameState() {
     join: (name) => sendMessage('JOIN', { name }),
     buyChips: (amount) => sendMessage('BUY_CHIPS', { amount }),
     placeBet: (amount) => sendMessage('PLACE_BET', { amount }),
+    sitOut: () => sendMessage('SIT_OUT'),
     hit: () => { setHint(null); sendMessage('HIT'); },
     stand: () => { setHint(null); sendMessage('STAND'); },
     requestHint: () => sendMessage('HINT_REQUEST'),

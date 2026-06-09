@@ -102,7 +102,7 @@ function ResultBanner({ myResult, dealerScore, playerName, preRoundBalance }) {
 
 // ── Main GameTable ────────────────────────────────────────────────────────────
 
-export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat, preRoundBalance, onBuyChips, onPlaceBet, onHit, onStand, onHint, onNewRound, onLeave }) {
+export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat, preRoundBalance, onBuyChips, onPlaceBet, onSitOut, onHit, onStand, onHint, onNewRound, onLeave }) {
   if (!gameState || gameState.phase === 'WAITING') {
     return (
       <div style={{ padding: '1.5rem', maxWidth: '400px', margin: '3rem auto', textAlign: 'center' }}>
@@ -113,7 +113,7 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
   }
 
   if (gameState.phase === 'BETTING') {
-    return <BettingPanel key="betting" gameState={gameState} localSeat={localSeat} onBuyChips={onBuyChips} onPlaceBet={onPlaceBet} />;
+    return <BettingPanel key="betting" gameState={gameState} localSeat={localSeat} onBuyChips={onBuyChips} onPlaceBet={onPlaceBet} onSitOut={onSitOut} />;
   }
 
   const { players, dealer, phase, shoeInfo, activeSeat } = gameState;
