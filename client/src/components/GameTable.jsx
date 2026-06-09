@@ -102,7 +102,7 @@ function ResultBanner({ myResult, dealerScore, playerName, preRoundBalance }) {
 
 // ── Main GameTable ────────────────────────────────────────────────────────────
 
-export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat, preRoundBalance, onBuyChips, onPlaceBet, onSitOut, onHit, onStand, onHint, onNewRound, onLeave }) {
+export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat, preRoundBalance, onBuyChips, onPlaceBet, onSitOut, onHit, onStand, onDoubleDown, onSplit, onHint, onNewRound, onLeave }) {
   if (!gameState || gameState.phase === 'WAITING') {
     return (
       <div style={{ padding: '1.5rem', maxWidth: '400px', margin: '3rem auto', textAlign: 'center' }}>
@@ -116,7 +116,7 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
     return <BettingPanel key="betting" gameState={gameState} localSeat={localSeat} onBuyChips={onBuyChips} onPlaceBet={onPlaceBet} onSitOut={onSitOut} />;
   }
 
-  const { players, dealer, phase, shoeInfo, activeSeat } = gameState;
+  const { players, dealer, phase, shoeInfo, activeSeat, canDoubleDown, canSplit } = gameState;
   const me = players.find(p => p.seat === localSeat) ?? players[0];
   const isRoundOver = phase === 'ROUND_RESULT';
   const isPlayerTurn = phase === 'PLAYING' && activeSeat === localSeat;
@@ -164,8 +164,12 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
 
         <ActionBar
           isPlayerTurn={isPlayerTurn}
+          canDoubleDown={isPlayerTurn && canDoubleDown}
+          canSplit={isPlayerTurn && canSplit}
           onHit={onHit}
           onStand={onStand}
+          onDoubleDown={onDoubleDown}
+          onSplit={onSplit}
           onHint={onHint}
           onNewRound={onNewRound}
           showNewRound={isRoundOver}

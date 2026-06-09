@@ -107,23 +107,22 @@ describe('JoinAndSitOut — join during PLAYING', () => {
     await stopServer(httpServer);
   });
 
-  test('joining during PLAYING returns JOINED + GAME_STATE(PLAYING)', async () => {
+  test('joining during PLAYING: P2 gets JOINED+GAME_STATE(PLAYING), P1 gets PLAYER_JOINED', async () => {
+    // Register P1 listener BEFORE JOIN fires to avoid the race where PLAYER_JOINED
+    // arrives while no listener is registered (EventEmitter drops un-listened events).
+    const p1Msg = collectMsgs(p1, 1);
     action(p2, 'JOIN', { name: 'Bob' });
-    const [joined, gs] = await collectMsgs(p2, 2);
+    const [[pj], [joined, gs]] = await Promise.all([p1Msg, collectMsgs(p2, 2)]);
+
+    expect(pj.event).toBe('PLAYER_JOINED');
+    expect(pj.payload.name).toBe('Bob');
+
     expect(joined.event).toBe('JOINED');
     expect(gs.event).toBe('GAME_STATE');
     expect(gs.payload.phase).toBe('PLAYING');
     const bob = gs.payload.players.find(p => p.name === 'Bob');
     expect(bob).toBeDefined();
     expect(bob.sittingOut).toBe(true); // auto-sat-out for current round
-  });
-
-  test('P1 receives PLAYER_JOINED when P2 joins during PLAYING', async () => {
-    // P2 already joined in previous test; P1 should have received PLAYER_JOINED
-    // (we consume it here to keep state clean for next test)
-    const [pj] = await collectMsgs(p1, 1);
-    expect(pj.event).toBe('PLAYER_JOINED');
-    expect(pj.payload.name).toBe('Bob');
   });
 
   test('P2 can bet in the next round after joining during PLAYING', async () => {

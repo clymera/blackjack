@@ -39,6 +39,48 @@ describe('ActionBar — player turn', () => {
   });
 });
 
+describe('ActionBar — double down & split', () => {
+  test('Double Down button shown when canDoubleDown=true', () => {
+    render(<ActionBar isPlayerTurn={true} canDoubleDown={true} onHit={() => {}} onStand={() => {}} onHint={() => {}} onDoubleDown={() => {}} />);
+    expect(screen.getByRole('button', { name: /double down/i })).toBeInTheDocument();
+  });
+
+  test('Double Down button hidden when canDoubleDown=false', () => {
+    render(<ActionBar isPlayerTurn={true} canDoubleDown={false} onHit={() => {}} onStand={() => {}} onHint={() => {}} />);
+    expect(screen.queryByRole('button', { name: /double down/i })).not.toBeInTheDocument();
+  });
+
+  test('Split button shown when canSplit=true', () => {
+    render(<ActionBar isPlayerTurn={true} canSplit={true} onHit={() => {}} onStand={() => {}} onHint={() => {}} onSplit={() => {}} />);
+    expect(screen.getByRole('button', { name: /split/i })).toBeInTheDocument();
+  });
+
+  test('Split button hidden when canSplit=false', () => {
+    render(<ActionBar isPlayerTurn={true} canSplit={false} onHit={() => {}} onStand={() => {}} onHint={() => {}} />);
+    expect(screen.queryByRole('button', { name: /split/i })).not.toBeInTheDocument();
+  });
+
+  test('calls onDoubleDown when Double Down clicked', () => {
+    const onDoubleDown = jest.fn();
+    render(<ActionBar isPlayerTurn={true} canDoubleDown={true} onHit={() => {}} onStand={() => {}} onHint={() => {}} onDoubleDown={onDoubleDown} />);
+    fireEvent.click(screen.getByRole('button', { name: /double down/i }));
+    expect(onDoubleDown).toHaveBeenCalledTimes(1);
+  });
+
+  test('calls onSplit when Split clicked', () => {
+    const onSplit = jest.fn();
+    render(<ActionBar isPlayerTurn={true} canSplit={true} onHit={() => {}} onStand={() => {}} onHint={() => {}} onSplit={onSplit} />);
+    fireEvent.click(screen.getByRole('button', { name: /split/i }));
+    expect(onSplit).toHaveBeenCalledTimes(1);
+  });
+
+  test('Double Down and Split buttons disabled when not player turn', () => {
+    render(<ActionBar isPlayerTurn={false} canDoubleDown={true} canSplit={true} onHit={() => {}} onStand={() => {}} onHint={() => {}} onDoubleDown={() => {}} onSplit={() => {}} />);
+    expect(screen.getByRole('button', { name: /double down/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /split/i })).toBeDisabled();
+  });
+});
+
 describe('ActionBar — new round', () => {
   test('shows Play Again button when showNewRound=true', () => {
     render(<ActionBar isPlayerTurn={false} onNewRound={() => {}} showNewRound={true} />);

@@ -1,5 +1,8 @@
+const { Hand } = require('./Hand');
 const { Dealer } = require('./Dealer');
 const { PlayerStatus } = require('./Player');
+
+const MAX_SPLIT_HANDS = 4;
 
 const TablePhase = {
   WAITING: 'WAITING',
@@ -18,7 +21,7 @@ class Table {
     this._phase = TablePhase.WAITING;
     this._activeSeat = null;
     this._actionLogs = {};  // seat → [{action, playerCards, dealerUpCard}]
-    this._outcomes = {};    // seat → outcome string
+    this._outcomes = {};    // seat → outcome[] (one per hand)
   }
 
   // ── seat management ─────────────────────────────────────────────────────────
@@ -86,15 +89,14 @@ class Table {
       this._actionLogs[seat] = [];
     }
 
-    // Sitting-out players are reset but not dealt in — mark them as standing so they're
-    // excluded from the turn order without needing a separate status value.
+    // Sitting-out players are reset but not dealt in — exclude from turn order.
     for (const seat of this.getOccupiedSeats()) {
       if (this._seats[seat - 1].sittingOut) {
         this._seats[seat - 1].status = PlayerStatus.STANDING;
       }
     }
 
-    // Standard deal: each active player card-1, dealer card-1, each active player card-2, dealer card-2
+    // Standard deal: each active player card-1, dealer card-1, each player card-2, dealer card-2
     for (const seat of activeSeats) {
       this._seats[seat - 1].receiveCard(this._shoe.deal());
     }
@@ -103,6 +105,26 @@ class Table {
       this._seats[seat - 1].receiveCard(this._shoe.deal());
     }
     this._dealer.receiveCard(this._shoe.deal());
+
+    // Pre-mark player blackjacks before the dealer peek so outcomes are correct
+    // if the dealer also has blackjack (player BJ → push, others → lose).
+    for (const seat of activeSeats) {
+      const player = this._seats[seat - 1];
+      if (player.hand.isBlackjack()) {
+        player.handStatuses[player._activeHandIdx] = PlayerStatus.BLACKJACK;
+      }
+    }
+
+    // US hole-card rule: dealer peeks when up card is 10-value or Ace.
+    // If dealer has blackjack the round ends immediately — players do not act.
+    const dealerUpCard = this._dealer.hand.getCards()[0];
+    if (dealerUpCard && this._dealerShouldPeek(dealerUpCard) && this._dealer.hand.isBlackjack()) {
+      this._activeSeat = null;
+      this._phase = TablePhase.ROUND_RESULT;
+      this._computeOutcomes();
+      this._returnCards();
+      return;
+    }
 
     this._phase = TablePhase.PLAYING;
     this._activeSeat = activeSeats[0];
@@ -115,16 +137,59 @@ class Table {
     const player = this._seats[seat - 1];
     player.receiveCard(this._shoe.deal());
     if (player.hand.isBust()) {
-      player.status = PlayerStatus.BUST;
-      this._advanceTurn();
+      player.handStatuses[player._activeHandIdx] = PlayerStatus.BUST;
+      this._advanceHand();
     }
   }
 
   playerStand(seat) {
     this._assertTurn(seat);
     this._logAction(seat, 'stand');
-    this._seats[seat - 1].status = PlayerStatus.STANDING;
-    this._advanceTurn();
+    const player = this._seats[seat - 1];
+    player.handStatuses[player._activeHandIdx] = PlayerStatus.STANDING;
+    this._advanceHand();
+  }
+
+  playerDoubleDown(seat) {
+    this._assertTurn(seat);
+    const player = this._seats[seat - 1];
+    const handIdx = player._activeHandIdx;
+    if (player.hands[handIdx].getCards().length !== 2) {
+      throw new Error('Double down only allowed on initial two cards');
+    }
+    this._logAction(seat, 'doubleDown');
+    player.receiveCard(this._shoe.deal());
+    player.handStatuses[handIdx] = PlayerStatus.STANDING;
+    this._advanceHand();
+  }
+
+  playerSplit(seat) {
+    this._assertTurn(seat);
+    const player = this._seats[seat - 1];
+    const handIdx = player._activeHandIdx;
+    const cards = player.hands[handIdx].getCards();
+    if (cards.length !== 2) throw new Error('Split requires exactly two cards');
+    if (cards[0].rank !== cards[1].rank) throw new Error('Split requires a matching pair');
+    if (player.hands.length >= MAX_SPLIT_HANDS) throw new Error(`Cannot exceed ${MAX_SPLIT_HANDS} hands`);
+
+    // Log BEFORE modification so the snapshot captures the original pair
+    this._logAction(seat, 'split');
+
+    const firstCard = new Hand();
+    firstCard.addCard(cards[0]);
+    const secondCard = new Hand();
+    secondCard.addCard(cards[1]);
+
+    // Replace active hand; insert the new hand right after it (preserves play order)
+    player.hands[handIdx] = firstCard;
+    player.hands.splice(handIdx + 1, 0, secondCard);
+    player.handStatuses.splice(handIdx + 1, 0, PlayerStatus.PLAYING);
+    player.bets.splice(handIdx + 1, 0, player.bets[handIdx]);
+
+    // Deal second card to the active hand only. Subsequent hands receive their
+    // second card when play advances to them — standard casino procedure.
+    player.hands[handIdx].addCard(this._shoe.deal());
+    // _activeHandIdx stays at handIdx — play current hand first
   }
 
   newRound() {
@@ -136,6 +201,31 @@ class Table {
     for (const seat of this.getOccupiedSeats()) {
       this._seats[seat - 1].sittingOut = false;
     }
+  }
+
+  // ── availability flags ───────────────────────────────────────────────────────
+
+  canDoubleDown(seat) {
+    if (this._phase !== TablePhase.PLAYING) return false;
+    if (seat !== this._activeSeat) return false;
+    const player = this._seats[seat - 1];
+    if (!player) return false;
+    const hand = player.hands[player._activeHandIdx];
+    if (hand.getCards().length !== 2) return false;
+    return player.chipBalance >= player.bets[player._activeHandIdx];
+  }
+
+  canSplit(seat) {
+    if (this._phase !== TablePhase.PLAYING) return false;
+    if (seat !== this._activeSeat) return false;
+    const player = this._seats[seat - 1];
+    if (!player) return false;
+    if (player.hands.length >= MAX_SPLIT_HANDS) return false;
+    const hand = player.hands[player._activeHandIdx];
+    const cards = hand.getCards();
+    if (cards.length !== 2) return false;
+    if (cards[0].rank !== cards[1].rank) return false;
+    return player.chipBalance >= player.bets[player._activeHandIdx];
   }
 
   // ── shoe delegation ──────────────────────────────────────────────────────────
@@ -155,7 +245,14 @@ class Table {
   get dealer() { return this._dealer; }
   get maxSeats() { return this._maxSeats; }
 
+  // Returns the first hand's outcome for backwards compat.
   getOutcome(seat) {
+    const outcomes = this._outcomes[seat];
+    return outcomes ? outcomes[0] : null;
+  }
+
+  // Returns all outcomes (one per hand) for a seat.
+  getOutcomes(seat) {
     return this._outcomes[seat] || null;
   }
 
@@ -165,21 +262,45 @@ class Table {
 
   // ── internal helpers ─────────────────────────────────────────────────────────
 
+  _dealerShouldPeek(upCard) {
+    return upCard.getValue() === 10 || upCard.rank === 'A';
+  }
+
   _assertTurn(seat) {
     if (this._phase !== TablePhase.PLAYING) throw new Error('Not in playing phase');
     if (seat !== this._activeSeat) throw new Error('Not this player\'s turn');
   }
 
   _skipAutoPassingSeats() {
-    // Advance past any player who has an immediate blackjack
+    // Advance past any player who has an immediate blackjack on their first hand
     while (this._activeSeat !== null) {
       const player = this._seats[this._activeSeat - 1];
       if (!player || player.hand.isBlackjack()) {
-        if (player) player.status = PlayerStatus.BLACKJACK;
+        if (player) {
+          player.handStatuses[player._activeHandIdx] = PlayerStatus.BLACKJACK;
+        }
         this._advanceTurn();
       } else {
         break;
       }
+    }
+  }
+
+  // Advance within the current player's hands; only move seat when all hands done.
+  _advanceHand() {
+    const seat = this._activeSeat;
+    const player = this._seats[seat - 1];
+    const nextHandIdx = player._activeHandIdx + 1;
+
+    if (nextHandIdx < player.hands.length &&
+        player.handStatuses[nextHandIdx] === PlayerStatus.PLAYING) {
+      player._activeHandIdx = nextHandIdx;
+      // Deal the deferred second card if this hand only has one card (split hand)
+      if (player.hands[nextHandIdx].getCards().length === 1) {
+        player.hands[nextHandIdx].addCard(this._shoe.deal());
+      }
+    } else {
+      this._advanceTurn();
     }
   }
 
@@ -193,10 +314,9 @@ class Table {
 
     if (next !== undefined) {
       this._activeSeat = next;
-      // Check if new active player has blackjack
       const nextPlayer = this._seats[next - 1];
       if (nextPlayer && nextPlayer.hand.isBlackjack()) {
-        nextPlayer.status = PlayerStatus.BLACKJACK;
+        nextPlayer.handStatuses[nextPlayer._activeHandIdx] = PlayerStatus.BLACKJACK;
         this._advanceTurn();
       }
     } else {
@@ -223,27 +343,36 @@ class Table {
     for (const seat of this.getOccupiedSeats()) {
       const player = this._seats[seat - 1];
       if (player.sittingOut) continue;
-      let outcome;
 
-      if (player.status === PlayerStatus.BLACKJACK) {
-        outcome = dealerBJ ? 'push' : 'blackjack';
-      } else if (player.status === PlayerStatus.BUST || dealerBJ) {
-        outcome = 'lose';
-      } else if (this._dealer.hand.isBust()) {
-        outcome = 'win';
-      } else {
-        const ps = player.hand.getScore();
-        outcome = ps > dealerScore ? 'win' : ps < dealerScore ? 'lose' : 'push';
-      }
+      const outcomes = player.hands.map((hand, i) => {
+        const handStatus = player.handStatuses[i];
+        let outcome;
 
-      this._outcomes[seat] = outcome;
+        if (handStatus === PlayerStatus.BLACKJACK) {
+          outcome = dealerBJ ? 'push' : 'blackjack';
+        } else if (handStatus === PlayerStatus.BUST || dealerBJ) {
+          outcome = 'lose';
+        } else if (this._dealer.hand.isBust()) {
+          outcome = 'win';
+        } else {
+          const ps = hand.getScore();
+          outcome = ps > dealerScore ? 'win' : ps < dealerScore ? 'lose' : 'push';
+        }
+
+        return outcome;
+      });
+
+      this._outcomes[seat] = outcomes;
     }
   }
 
   _returnCards() {
     const cards = [...this._dealer.hand.getCards()];
     for (const seat of this.getOccupiedSeats()) {
-      cards.push(...this._seats[seat - 1].hand.getCards());
+      const player = this._seats[seat - 1];
+      for (const hand of player.hands) {
+        cards.push(...hand.getCards());
+      }
     }
     this._shoe.returnCards(cards);
   }

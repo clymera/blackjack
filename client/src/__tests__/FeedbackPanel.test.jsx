@@ -49,6 +49,19 @@ describe('FeedbackPanel', () => {
     expect(screen.getByText(/HIT/)).toBeInTheDocument();
   });
 
+  test('doubleDown action is marked correct when recommendation is double', () => {
+    render(<FeedbackPanel actionLog={[{ action: 'doubleDown', recommendation: 'double' }]} />);
+    expect(screen.getByText(/correct/i)).toBeInTheDocument();
+    expect(screen.getByText(/DOUBLE DOWN/)).toBeInTheDocument();
+  });
+
+  test('split action is marked correct when recommendation is split', () => {
+    render(<FeedbackPanel actionLog={[{ action: 'split', recommendation: 'split' }]} />);
+    expect(screen.getByText(/correct/i)).toBeInTheDocument();
+    // Both "You: SPLIT" and "Strategy: SPLIT" appear — verify at least one exists
+    expect(screen.getAllByText(/SPLIT/)).toHaveLength(2);
+  });
+
   test('correctly color-codes a mixed set of decisions', () => {
     render(<FeedbackPanel actionLog={mixedLog} />);
     const rows = screen.getAllByTestId('feedback-row');

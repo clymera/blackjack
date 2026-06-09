@@ -180,6 +180,27 @@ describe('BasicStrategyAdvisor — pairs', () => {
   });
 });
 
+describe('BasicStrategyAdvisor — multi-card double degradation', () => {
+  test('hard 11 (2 cards) vs 6: double', () => {
+    expect(advisor.getRecommendation(hand(['7'], ['4']), up('6'))).toBe('double');
+  });
+
+  test('hard 11 (3 cards) vs 6: hit (double not available on 3+ cards)', () => {
+    // 4+3+4=11 — same total, but after a hit, double is not valid
+    expect(advisor.getRecommendation(hand(['4'], ['3'], ['4']), up('6'))).toBe('hit');
+  });
+
+  test('hard 9 (3 cards) vs 5: hit (would be double on 2 cards)', () => {
+    // 3+3+3=9 — three cards, no double
+    expect(advisor.getRecommendation(hand(['3'], ['3'], ['3']), up('5'))).toBe('hit');
+  });
+
+  test('soft 17 (A+2+4, 3 cards) vs 3: hit (would be double on 2 cards)', () => {
+    // A+2+4 = soft 17 (A as 11: 11+2+4=17) — three cards
+    expect(advisor.getRecommendation(hand(['A'], ['2'], ['4']), up('3'))).toBe('hit');
+  });
+});
+
 describe('BasicStrategyAdvisor — consistency', () => {
   test('returns the same result for identical inputs', () => {
     const playerHand = hand(['A'], ['7']);

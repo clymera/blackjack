@@ -61,6 +61,38 @@ describe('PlayerSeat — status badges', () => {
   });
 });
 
+describe('PlayerSeat — split hands', () => {
+  function makeSplitPlayer(activeHandIndex = 0) {
+    return {
+      seat: 1,
+      name: 'Alice',
+      cards: [{ suit: 'hearts', rank: '8' }, { suit: 'spades', rank: '8' }],
+      score: 16,
+      status: 'playing',
+      activeHandIndex,
+      hands: [
+        { cards: [{ suit: 'hearts', rank: '8' }, { suit: 'clubs', rank: '3' }], score: 11, bet: 50, status: 'playing' },
+        { cards: [{ suit: 'spades', rank: '8' }, { suit: 'diamonds', rank: '5' }], score: 13, bet: 50, status: 'standing' },
+      ],
+    };
+  }
+
+  test('renders two sets of cards for a split player', () => {
+    render(<PlayerSeat player={makeSplitPlayer()} isActive={true} isLocal={false} />);
+    expect(screen.getAllByTestId('card')).toHaveLength(4); // 2 cards per hand
+  });
+
+  test('shows standing badge on the second hand when it is standing', () => {
+    render(<PlayerSeat player={makeSplitPlayer(0)} isActive={true} isLocal={false} />);
+    expect(screen.getByTestId('status-badge-standing')).toBeInTheDocument();
+  });
+
+  test('shows active indicator (▶) on the active hand', () => {
+    render(<PlayerSeat player={makeSplitPlayer(0)} isActive={true} isLocal={false} />);
+    expect(screen.getByText('▶')).toBeInTheDocument();
+  });
+});
+
 describe('PlayerSeat — active highlight', () => {
   test('applies active border style when isActive=true', () => {
     render(<PlayerSeat player={makePlayer()} isActive={true} isLocal={false} />);

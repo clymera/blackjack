@@ -1,8 +1,19 @@
+const ACTION_LABELS = {
+  hit: 'Hit', stand: 'Stand', doubleDown: 'Double Down', split: 'Split',
+};
+
+// Normalize action to the strategy advisor's vocab for comparison.
+function normalizeAction(action) {
+  if (action === 'doubleDown') return 'double';
+  return action;
+}
+
 function verdict(action, recommendation) {
   if (!recommendation) return 'neutral';
-  if (action === recommendation) return 'correct';
-  if (recommendation === 'double' && action === 'hit') return 'acceptable';
-  if (recommendation === 'split' && action === 'hit') return 'acceptable';
+  const normalized = normalizeAction(action);
+  if (normalized === recommendation) return 'correct';
+  if (recommendation === 'double' && normalized === 'hit') return 'acceptable';
+  if (recommendation === 'split' && normalized === 'hit') return 'acceptable';
   return 'wrong';
 }
 
@@ -48,7 +59,7 @@ export function FeedbackPanel({ actionLog }) {
           >
             <span style={{ color: '#aaa', minWidth: '1.5rem' }}>#{i + 1}</span>
             <span>
-              You: <strong>{entry.action.toUpperCase()}</strong>
+              You: <strong>{(ACTION_LABELS[entry.action] ?? entry.action).toUpperCase()}</strong>
             </span>
             <span style={{ color: '#888' }}>
               Strategy: <strong>{entry.recommendation ? entry.recommendation.toUpperCase() : 'N/A'}</strong>
