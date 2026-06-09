@@ -83,22 +83,13 @@ describe('BettingFlow — PHASE_ERROR guards', () => {
     ({ httpServer, port } = await startServer(winShoe()));
     client = await openClient(port);
     action(client, 'JOIN', { name: 'Alice' });
-    await collectMsgs(client, 1); // JOINED
+    await collectMsgs(client, 2); // JOINED + GAME_STATE(BETTING)
   });
   afterAll(async () => { client.close(); await stopServer(httpServer); });
 
-  test('PLACE_BET before READY (WAITING phase) returns PHASE_ERROR', async () => {
-    action(client, 'PLACE_BET', { amount: 10 });
-    const [msg] = await collectMsgs(client, 1);
-    expect(msg.event).toBe('PHASE_ERROR');
-    expect(msg.payload.currentPhase).toBe('WAITING');
-  });
-
   test('BUY_CHIPS in PLAYING returns PHASE_ERROR', async () => {
     action(client, 'BUY_CHIPS', { amount: 100 });
-    await collectMsgs(client, 1); // GAME_STATE (WAITING, balance=100)
-    action(client, 'READY');
-    await collectMsgs(client, 1); // GAME_STATE (BETTING)
+    await collectMsgs(client, 1); // GAME_STATE (BETTING, balance=100)
     action(client, 'PLACE_BET', { amount: 10 });
     await collectMsgs(client, 1); // GAME_STATE (PLAYING)
 
@@ -118,11 +109,9 @@ describe('BettingFlow — PLACE_BET in PLAYING returns PHASE_ERROR', () => {
     ])));
     client = await openClient(port);
     action(client, 'JOIN', { name: 'Alice' });
-    await collectMsgs(client, 1); // JOINED
+    await collectMsgs(client, 2); // JOINED + GAME_STATE(BETTING)
     action(client, 'BUY_CHIPS', { amount: 100 });
-    await collectMsgs(client, 1); // GAME_STATE
-    action(client, 'READY');
-    await collectMsgs(client, 1); // GAME_STATE (BETTING)
+    await collectMsgs(client, 1); // GAME_STATE (BETTING, balance=100)
     action(client, 'PLACE_BET', { amount: 10 });
     await collectMsgs(client, 1); // GAME_STATE (PLAYING)
   });
@@ -146,11 +135,11 @@ describe('BettingFlow — chip tracking: win (1:1)', () => {
     ({ httpServer, port } = await startServer(winShoe()));
     client = await openClient(port);
     action(client, 'JOIN', { name: 'Alice' });
-    await collectMsgs(client, 1); // JOINED
+    await collectMsgs(client, 2); // JOINED + GAME_STATE(BETTING)
   });
   afterAll(async () => { client.close(); await stopServer(httpServer); });
 
-  test('GAME_STATE(WAITING) includes chipBalance=0 and currentBet=0', async () => {
+  test('GAME_STATE(BETTING) includes chipBalance=0 and currentBet=0', async () => {
     action(client, 'BUY_CHIPS', { amount: 500 });
     const [gs] = await collectMsgs(client, 1);
     expect(gs.payload.players[0].chipBalance).toBe(500);
@@ -158,8 +147,6 @@ describe('BettingFlow — chip tracking: win (1:1)', () => {
   });
 
   test('GAME_STATE(PLAYING) shows currentBet and deducted balance', async () => {
-    action(client, 'READY');
-    await collectMsgs(client, 1); // GAME_STATE (BETTING)
     action(client, 'PLACE_BET', { amount: 50 });
     const [gs] = await collectMsgs(client, 1); // GAME_STATE (PLAYING)
     expect(gs.payload.phase).toBe('PLAYING');
@@ -187,11 +174,9 @@ describe('BettingFlow — chip tracking: blackjack (3:2)', () => {
     ({ httpServer, port } = await startServer(blackjackShoe()));
     client = await openClient(port);
     action(client, 'JOIN', { name: 'Alice' });
-    await collectMsgs(client, 1); // JOINED
+    await collectMsgs(client, 2); // JOINED + GAME_STATE(BETTING)
     action(client, 'BUY_CHIPS', { amount: 500 });
-    await collectMsgs(client, 1); // GAME_STATE (WAITING, balance=500)
-    action(client, 'READY');
-    await collectMsgs(client, 1); // GAME_STATE (BETTING)
+    await collectMsgs(client, 1); // GAME_STATE (BETTING, balance=500)
   });
   afterAll(async () => { client.close(); await stopServer(httpServer); });
 
@@ -208,18 +193,18 @@ describe('BettingFlow — chip tracking: blackjack (3:2)', () => {
 
 // ── BUY_CHIPS valid phases ────────────────────────────────────────────────────
 
-describe('BettingFlow — BUY_CHIPS valid in WAITING and ROUND_RESULT', () => {
+describe('BettingFlow — BUY_CHIPS valid in BETTING and ROUND_RESULT', () => {
   let httpServer, port, client;
 
   beforeAll(async () => {
     ({ httpServer, port } = await startServer(winShoe()));
     client = await openClient(port);
     action(client, 'JOIN', { name: 'Alice' });
-    await collectMsgs(client, 1); // JOINED
+    await collectMsgs(client, 2); // JOINED + GAME_STATE(BETTING)
   });
   afterAll(async () => { client.close(); await stopServer(httpServer); });
 
-  test('BUY_CHIPS valid in WAITING', async () => {
+  test('BUY_CHIPS valid in BETTING', async () => {
     action(client, 'BUY_CHIPS', { amount: 100 });
     const [msg] = await collectMsgs(client, 1);
     expect(msg.event).toBe('GAME_STATE');
@@ -229,9 +214,7 @@ describe('BettingFlow — BUY_CHIPS valid in WAITING and ROUND_RESULT', () => {
   test('BUY_CHIPS valid in ROUND_RESULT', async () => {
     // Buy enough to bet: add 400 (now 500)
     action(client, 'BUY_CHIPS', { amount: 400 });
-    await collectMsgs(client, 1); // GAME_STATE (WAITING, 500)
-    action(client, 'READY');
-    await collectMsgs(client, 1); // GAME_STATE (BETTING)
+    await collectMsgs(client, 1); // GAME_STATE (BETTING, 500)
     action(client, 'PLACE_BET', { amount: 10 });
     await collectMsgs(client, 1); // GAME_STATE (PLAYING)
     action(client, 'STAND');

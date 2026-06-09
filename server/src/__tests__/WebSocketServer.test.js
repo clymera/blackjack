@@ -76,20 +76,19 @@ function collectMsgs(client, count) {
 // Handles rare blackjack-on-deal by retrying.
 async function joinAndPlay(client, name) {
   action(client, 'JOIN', { name });
-  const [joined] = await collectMsgs(client, 1); // JOINED
+  const msgs = await collectMsgs(client, 2); // JOINED + GAME_STATE(BETTING)
+  const joined = msgs[0];
   action(client, 'BUY_CHIPS', { amount: 500 });
-  await collectMsgs(client, 1); // GAME_STATE (WAITING)
+  await collectMsgs(client, 1); // GAME_STATE (BETTING)
 
   let gs;
   do {
-    action(client, 'READY');
-    await collectMsgs(client, 1); // GAME_STATE (BETTING)
     action(client, 'PLACE_BET', { amount: 10 });
     gs = (await collectMsgs(client, 1))[0]; // GAME_STATE (PLAYING or ROUND_RESULT)
     if (gs.payload.phase === 'ROUND_RESULT') {
       await collectMsgs(client, 1); // ROUND_RESULT
       action(client, 'NEW_ROUND');
-      await collectMsgs(client, 1); // GAME_STATE (WAITING)
+      await collectMsgs(client, 1); // GAME_STATE (BETTING)
     }
   } while (gs.payload.phase === 'ROUND_RESULT');
 

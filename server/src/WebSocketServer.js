@@ -45,7 +45,6 @@ class WebSocketServer {
     case 'HIT':           return this._handleHit(socket);
     case 'STAND':         return this._handleStand(socket);
     case 'NEW_ROUND':     return this._handleNewRound(socket);
-    case 'READY':         return this._handleReady(socket);
     case 'BUY_CHIPS':     return this._handleBuyChips(socket, payload);
     case 'PLACE_BET':     return this._handlePlaceBet(socket, payload);
     case 'HINT_REQUEST':  return this._handleHintRequest(socket);
@@ -103,7 +102,10 @@ class WebSocketServer {
 
     this._tm.broadcastExcept(socket, 'PLAYER_JOINED', { seat, name: player.name });
 
-    if (table.phase === TablePhase.BETTING) {
+    if (table.phase === TablePhase.WAITING) {
+      table.startBetting();
+      this._broadcastGameState();
+    } else if (table.phase === TablePhase.BETTING) {
       this._tm.send(socket, 'GAME_STATE', this._buildGameState());
     }
   }
@@ -148,18 +150,6 @@ class WebSocketServer {
     }
 
     table.newRound();
-    this._broadcastGameState();
-  }
-
-  _handleReady(socket) {
-    const seat = this._tm.getSeat(socket);
-    if (seat === null) return this._tm.sendError(socket, 'Not in a game. Send JOIN first.');
-
-    const table = this._tm.table;
-    if (table.phase !== TablePhase.WAITING) {
-      return this._tm.sendError(socket, 'Table is not waiting for a round to start.');
-    }
-
     table.startBetting();
     this._broadcastGameState();
   }

@@ -7,25 +7,6 @@ import { FeedbackPanel } from './FeedbackPanel';
 import { BettingPanel } from './BettingPanel';
 import { ChipDisplay } from './ChipDisplay';
 
-// ── Lobby (WAITING phase) ─────────────────────────────────────────────────────
-
-function Lobby({ gameState, onReady }) {
-  const players = gameState?.players ?? [];
-  return (
-    <div style={{ padding: '1.5rem', maxWidth: '400px', margin: '3rem auto', textAlign: 'center' }}>
-      <h2>Blackjack</h2>
-      {players.length > 0 && (
-        <p style={{ color: '#aaa', marginBottom: '1rem' }}>
-          At the table: {players.map(p => p.name).join(', ')}
-        </p>
-      )}
-      <button onClick={onReady} style={{ fontSize: '1.1rem', padding: '0.6rem 2rem' }}>
-        Start Round
-      </button>
-    </div>
-  );
-}
-
 // ── Out of chips modal ────────────────────────────────────────────────────────
 
 function OutOfChipsModal({ onBuyChips, onLeave }) {
@@ -121,9 +102,14 @@ function ResultBanner({ myResult, dealerScore, playerName, preRoundBalance }) {
 
 // ── Main GameTable ────────────────────────────────────────────────────────────
 
-export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat, preRoundBalance, onReady, onBuyChips, onPlaceBet, onHit, onStand, onHint, onNewRound, onLeave }) {
+export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat, preRoundBalance, onBuyChips, onPlaceBet, onHit, onStand, onHint, onNewRound, onLeave }) {
   if (!gameState || gameState.phase === 'WAITING') {
-    return <Lobby gameState={gameState} onReady={onReady} />;
+    return (
+      <div style={{ padding: '1.5rem', maxWidth: '400px', margin: '3rem auto', textAlign: 'center' }}>
+        <h2>Blackjack</h2>
+        <p style={{ color: '#aaa' }}>Connecting…</p>
+      </div>
+    );
   }
 
   if (gameState.phase === 'BETTING') {

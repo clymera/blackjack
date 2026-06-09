@@ -4,7 +4,7 @@ import { GameTable } from './components/GameTable';
 
 export default function App() {
   const { screen, gameState, roundResult, reshuffled, hint, localSeat, preRoundBalance,
-    joinError, join, ready, buyChips, placeBet, hit, stand, requestHint, newRound, leaveTable } = useGameState();
+    joinError, join, buyChips, placeBet, hit, stand, requestHint, newRound, leaveTable } = useGameState();
 
   if (screen === 'join') {
     return <JoinScreen onJoin={join} error={joinError} />;
@@ -18,7 +18,6 @@ export default function App() {
       hint={hint}
       localSeat={localSeat}
       preRoundBalance={preRoundBalance}
-      onReady={ready}
       onBuyChips={buyChips}
       onPlaceBet={placeBet}
       onHit={hit}

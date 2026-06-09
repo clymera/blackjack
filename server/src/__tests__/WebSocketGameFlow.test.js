@@ -85,13 +85,12 @@ function action(client, event, payload = {}) {
   client.send(JSON.stringify({ type: 'ACTION', event, payload }));
 }
 
-// JOIN, buy chips, READY, PLACE_BET → returns [JOINED, GAME_STATE(PLAYING)]
+// JOIN, buy chips, PLACE_BET → returns [JOINED, GAME_STATE(PLAYING)]
 async function join(client, name = 'Alice') {
   action(client, 'JOIN', { name });
-  const [joined] = await collectMsgs(client, 1); // JOINED
+  const msgs = await collectMsgs(client, 2); // JOINED + GAME_STATE(BETTING)
+  const joined = msgs[0];
   action(client, 'BUY_CHIPS', { amount: 500 });
-  await collectMsgs(client, 1); // GAME_STATE (WAITING)
-  action(client, 'READY');
   await collectMsgs(client, 1); // GAME_STATE (BETTING)
   action(client, 'PLACE_BET', { amount: 10 });
   const [gameState] = await collectMsgs(client, 1); // GAME_STATE (PLAYING)
@@ -238,7 +237,7 @@ describe('Game flow — shoe reshuffle', () => {
   // 8-card shoe, threshold 0.5 → reshuffle after 4 cards dealt
   // Round 1: P=K, D=7, P=8, D=K → player 18 vs dealer 17, player wins (4 cards dealt)
   // After round 1: dealtCount=4, needsReshuffle = 4/8 >= 0.5 = true
-  // NEW_ROUND → WAITING; READY → SHOE_RESHUFFLED + GAME_STATE
+  // NEW_ROUND → BETTING; PLACE_BET → SHOE_RESHUFFLED + GAME_STATE
   const shoe = makeStackedShoe([
     c('K'), c('7'), c('8'), c('K', 'diamonds'),
     c('9'), c('6'), c('8', 'diamonds'), c('K', 'clubs'),
@@ -257,9 +256,6 @@ describe('Game flow — shoe reshuffle', () => {
     await collectMsgs(client, 2);    // GAME_STATE + ROUND_RESULT
 
     action(client, 'NEW_ROUND');
-    await collectMsgs(client, 1);    // GAME_STATE (WAITING)
-
-    action(client, 'READY');
     await collectMsgs(client, 1);    // GAME_STATE (BETTING)
 
     action(client, 'PLACE_BET', { amount: 10 });
@@ -286,16 +282,13 @@ describe('Game flow — NEW_ROUND starts a fresh round', () => {
   });
   afterAll(async () => { client.close(); await stopServer(httpServer); });
 
-  test('second round deals fresh cards after NEW_ROUND + READY + PLACE_BET', async () => {
+  test('second round deals fresh cards after NEW_ROUND + PLACE_BET', async () => {
     await join(client);
     action(client, 'STAND');
     const [, r1] = await collectMsgs(client, 2);
     expect(r1.payload.outcomes[0].outcome).toBe('lose'); // 11 < 17
 
     action(client, 'NEW_ROUND');
-    await collectMsgs(client, 1); // GAME_STATE (WAITING)
-
-    action(client, 'READY');
     await collectMsgs(client, 1); // GAME_STATE (BETTING)
 
     action(client, 'PLACE_BET', { amount: 10 });
