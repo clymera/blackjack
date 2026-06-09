@@ -15,6 +15,7 @@ export function useGameState() {
   const [preRoundBalance, setPreRoundBalance] = useState(null);
   const reshuffleTimer = useRef(null);
   const localSeatRef = useRef(null);
+  const prevPhaseRef = useRef(null);
 
   useEffect(() => {
     setListener((msg) => {
@@ -33,10 +34,16 @@ export function useGameState() {
         setGameState(gs);
         setHint(null);
         if (gs.phase !== 'ENDED') setRoundResult(null);
-        if (gs.phase === 'PLAYING') {
+        // Capture preRoundBalance only on the transition INTO PLAYING.
+        // Re-capturing on every update during the round is wrong: after a
+        // split, chipBalance drops by the split-bet but currentBet still
+        // reflects only bets[0], so repeated captures undercount the total
+        // wagered and inflate the displayed net gain.
+        if (gs.phase === 'PLAYING' && prevPhaseRef.current !== 'PLAYING') {
           const me = gs.players?.find(p => p.seat === localSeatRef.current);
           if (me) setPreRoundBalance(me.chipBalance + me.currentBet);
         }
+        prevPhaseRef.current = gs.phase;
         if (gs.phase === 'WAITING') setPreRoundBalance(null);
         break;
       }
