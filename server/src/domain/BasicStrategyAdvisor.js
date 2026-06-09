@@ -73,12 +73,17 @@ class BasicStrategyAdvisor extends IStrategyAdvisor {
       }
     }
 
+    // Double down is only valid on the initial 2-card hand; degrade to hit otherwise
+    const canDouble = cards.length === 2;
+
     if (playerHand.isSoft() && score >= 13 && score <= 20) {
-      return SOFT[score - 13][di];
+      const rec = SOFT[score - 13][di];
+      return (!canDouble && rec === D) ? H : rec;
     }
 
     if (score >= 4 && score <= 21) {
-      return HARD[score - 4][di];
+      const rec = HARD[score - 4][di];
+      return (!canDouble && rec === D) ? H : rec;
     }
 
     return H;
