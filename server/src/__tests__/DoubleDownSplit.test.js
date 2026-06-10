@@ -100,7 +100,7 @@ describe('Table — double down', () => {
     table.addPlayer(p);
     table.startRound();
     table.playerHit(1);
-    expect(() => table.playerDoubleDown(1)).toThrow('initial two cards');
+    expect(() => table.playerDoubleDown(1)).toThrow('Double down not available');
   });
 });
 

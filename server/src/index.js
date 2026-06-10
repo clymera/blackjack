@@ -5,11 +5,14 @@ const { Shoe } = require('./domain/Shoe');
 const { Table } = require('./domain/Table');
 const { TableManager } = require('./TableManager');
 const { WebSocketServer } = require('./WebSocketServer');
+const { registry } = require('./domain/VariantRegistry');
 
 const config = ServerConfig.parse();
 const ruleSet = new GameRuleSet({ numDecks: config.numDecks, reshuffleThreshold: config.reshuffleThreshold });
 const shoe = new Shoe(ruleSet.numDecks, ruleSet.reshuffleThreshold);
-const table = new Table({ shoe, ruleSet });
+const variantName = process.env.VARIANT || 'standard';
+const variant = registry.get(variantName) || registry.get('standard');
+const table = new Table({ shoe, ruleSet, variant });
 const tableManager = new TableManager(table);
 
 // Respond to health checks so Render (and other proxies) know the service is
@@ -32,4 +35,5 @@ httpServer.listen(config.port, () => {
   console.log(`Blackjack server listening on port ${config.port}`);
   console.log(`Shoe: ${ruleSet.numDecks} decks, reshuffle at ${ruleSet.reshuffleThreshold * 100}%`);
   console.log(`Dealer: stand on ${ruleSet.dealerHitsSoft17 ? 'hard' : 'all'} ${ruleSet.dealerStandThreshold}+`);
+  console.log(`Variant: ${variant.name} — ${variant.description}`);
 });

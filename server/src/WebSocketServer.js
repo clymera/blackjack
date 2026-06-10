@@ -5,6 +5,7 @@ const { Card } = require('./domain/Card');
 const { TablePhase } = require('./domain/Table');
 const { BasicStrategyAdvisor } = require('./domain/BasicStrategyAdvisor');
 const { BettingService } = require('./domain/BettingService');
+const { registry } = require('./domain/VariantRegistry');
 
 const VALID_BUY_AMOUNTS = [100, 500, 1000];
 const BUY_CHIPS_VALID_PHASES = [TablePhase.WAITING, TablePhase.BETTING, TablePhase.ROUND_RESULT];
@@ -388,6 +389,8 @@ class WebSocketServer {
       activeSeat: table.activeSeat,
       canDoubleDown: table.canDoubleDown(table.activeSeat),
       canSplit: table.canSplit(table.activeSeat),
+      variant: table.variant.name,
+      availableVariants: registry.list(),
       players: this._serializePlayers(),
       dealer: {
         cards: dealerCards.map((c, i) =>

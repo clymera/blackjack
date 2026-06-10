@@ -1,6 +1,7 @@
 const { Hand } = require('./Hand');
 const { Dealer } = require('./Dealer');
 const { PlayerStatus } = require('./Player');
+const { StandardVariant } = require('./StandardVariant');
 
 const MAX_SPLIT_HANDS = 4;
 
@@ -12,10 +13,11 @@ const TablePhase = {
 };
 
 class Table {
-  constructor({ shoe, ruleSet, maxSeats = 6 }) {
+  constructor({ shoe, ruleSet, maxSeats = 6, variant }) {
     this._shoe = shoe;
     this._ruleSet = ruleSet;
     this._maxSeats = maxSeats;
+    this._variant = variant || new StandardVariant();
     this._seats = new Array(maxSeats).fill(null); // index 0 → seat 1
     this._dealer = new Dealer(ruleSet);
     this._phase = TablePhase.WAITING;
@@ -154,8 +156,8 @@ class Table {
     this._assertTurn(seat);
     const player = this._seats[seat - 1];
     const handIdx = player._activeHandIdx;
-    if (player.hands[handIdx].getCards().length !== 2) {
-      throw new Error('Double down only allowed on initial two cards');
+    if (!this._variant.canDoubleDown(player.hands[handIdx])) {
+      throw new Error('Double down not available');
     }
     this._logAction(seat, 'doubleDown');
     player.receiveCard(this._shoe.deal());
@@ -211,7 +213,7 @@ class Table {
     const player = this._seats[seat - 1];
     if (!player) return false;
     const hand = player.hands[player._activeHandIdx];
-    if (hand.getCards().length !== 2) return false;
+    if (!this._variant.canDoubleDown(hand)) return false;
     return player.chipBalance >= player.bets[player._activeHandIdx];
   }
 
@@ -244,6 +246,7 @@ class Table {
   get activeSeat() { return this._activeSeat; }
   get dealer() { return this._dealer; }
   get maxSeats() { return this._maxSeats; }
+  get variant() { return this._variant; }
 
   // Returns the first hand's outcome for backwards compat.
   getOutcome(seat) {
