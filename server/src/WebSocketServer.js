@@ -335,6 +335,11 @@ class WebSocketServer {
   }
 
   _settleRound() {
+    // Snapshot the round result (including bets) BEFORE settling, because
+    // settleHand zeros each player.bets[i] after applying the payout.
+    // After settlement, patch in the final post-payout chip balances.
+    this._pendingRoundResult = this._buildRoundResult();
+
     const table = this._tm.table;
     for (const seat of table.getOccupiedSeats()) {
       const player = table.getPlayer(seat);
@@ -342,6 +347,12 @@ class WebSocketServer {
       if (!outcomes) continue;
       outcomes.forEach((outcome, i) => this._betting.settleHand(player, outcome, i));
     }
+
+    // Patch post-settlement chip balances into the snapshot.
+    this._pendingRoundResult.outcomes.forEach(o => {
+      const player = table.getPlayer(o.seat);
+      if (player) o.chipBalance = player.chipBalance;
+    });
   }
 
   _allBetsPlaced() {
@@ -363,7 +374,8 @@ class WebSocketServer {
   }
 
   _broadcastRoundResult() {
-    this._tm.broadcast('ROUND_RESULT', this._buildRoundResult());
+    this._tm.broadcast('ROUND_RESULT', this._pendingRoundResult);
+    this._pendingRoundResult = null;
   }
 
   _buildGameState() {
