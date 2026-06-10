@@ -376,6 +376,112 @@ describe('Multiplayer — SHOE_RESHUFFLED reaches all players', () => {
   });
 });
 
+// ── Stale state reset on last-player disconnect ───────────────────────────────
+
+describe('Multiplayer — last player disconnect resets stale phase', () => {
+  function makeRoundShoe() {
+    // P=K+5=15 (stands), D=7+K=17 → player loses; enough cards for a second round
+    return makeStackedShoe([
+      c('K'), c('7'), c('5'), c('K', 'diamonds'),
+      c('9'), c('6'), c('8'), c('4'),
+    ]);
+  }
+
+  async function runToRoundResult(port) {
+    const client = await openClient(port);
+    action(client, 'JOIN', { name: 'Alice' });
+    await collectMsgs(client, 2); // JOINED + GAME_STATE(BETTING)
+    action(client, 'BUY_CHIPS', { amount: 500 });
+    await collectMsgs(client, 1); // GAME_STATE(BETTING)
+    action(client, 'PLACE_BET', { amount: 10 });
+    await collectMsgs(client, 1); // GAME_STATE(PLAYING)
+    action(client, 'STAND');
+    await collectMsgs(client, 2); // GAME_STATE(ROUND_RESULT) + ROUND_RESULT
+    return client;
+  }
+
+  test('next joiner starts fresh BETTING after solo player disconnects in ROUND_RESULT', async () => {
+    const { httpServer, port } = await startServer(makeRoundShoe());
+    const client1 = await runToRoundResult(port);
+
+    // Disconnect while in ROUND_RESULT
+    await new Promise(resolve => {
+      client1.once('close', resolve);
+      client1.close();
+    });
+    await new Promise(r => setTimeout(r, 50)); // let the server process close
+
+    // New player joins — should get WAITING→BETTING, not stuck in ROUND_RESULT
+    const client2 = await openClient(port);
+    action(client2, 'JOIN', { name: 'Bob' });
+    const [joined, gameState] = await collectMsgs(client2, 2);
+    expect(joined.event).toBe('JOINED');
+    expect(gameState.event).toBe('GAME_STATE');
+    expect(gameState.payload.phase).toBe('BETTING');
+
+    client2.close();
+    await stopServer(httpServer);
+  });
+
+  test('next joiner starts fresh BETTING after solo player disconnects in BETTING', async () => {
+    const { httpServer, port } = await startServer(makeRoundShoe());
+    const client1 = await openClient(port);
+
+    action(client1, 'JOIN', { name: 'Alice' });
+    await collectMsgs(client1, 2); // JOINED + GAME_STATE(BETTING)
+    // Disconnect while still in BETTING (no bet placed)
+    await new Promise(resolve => {
+      client1.once('close', resolve);
+      client1.close();
+    });
+    await new Promise(r => setTimeout(r, 50));
+
+    const client2 = await openClient(port);
+    action(client2, 'JOIN', { name: 'Bob' });
+    const [joined, gameState] = await collectMsgs(client2, 2);
+    expect(joined.event).toBe('JOINED');
+    expect(gameState.event).toBe('GAME_STATE');
+    expect(gameState.payload.phase).toBe('BETTING');
+
+    client2.close();
+    await stopServer(httpServer);
+  });
+
+  test('remaining player is unaffected when one of two disconnects in ROUND_RESULT', async () => {
+    const { httpServer, port } = await startServer(twoPlayerShoe());
+
+    const client1 = await openClient(port);
+    const client2 = await openClient(port);
+
+    await joinBothClients(client1, client2, port);
+    await buyChipsBoth(client1, client2);
+    await startRoundBoth(client1, client2);
+
+    // Drive both players to stand so round ends
+    const [s1a, s1b] = [collectMsgs(client1, 1), collectMsgs(client2, 1)];
+    action(client1, 'STAND');
+    await Promise.all([s1a, s1b]);
+
+    const [e1, e2] = [collectMsgs(client1, 2), collectMsgs(client2, 2)];
+    action(client2, 'STAND');
+    await Promise.all([e1, e2]);
+    // Both in ROUND_RESULT
+
+    // client1 disconnects — client2 should still be able to start a new round
+    const c2Left = collectMsgs(client2, 1); // PLAYER_LEFT
+    client1.close();
+    await c2Left;
+
+    action(client2, 'NEW_ROUND');
+    const [gs] = await collectMsgs(client2, 1);
+    expect(gs.event).toBe('GAME_STATE');
+    expect(gs.payload.phase).toBe('BETTING');
+
+    client2.close();
+    await stopServer(httpServer);
+  });
+});
+
 // ── TABLE_FULL ────────────────────────────────────────────────────────────────
 
 describe('Multiplayer — TABLE_FULL', () => {

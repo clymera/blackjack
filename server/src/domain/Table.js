@@ -225,6 +225,14 @@ class Table {
     }
   }
 
+  // Reset to WAITING from any phase when all players have left.
+  resetToWaiting() {
+    this._phase = TablePhase.WAITING;
+    this._activeSeat = null;
+    this._outcomes = {};
+    this._actionLogs = {};
+  }
+
   // ── availability flags ───────────────────────────────────────────────────────
 
   canDoubleDown(seat) {

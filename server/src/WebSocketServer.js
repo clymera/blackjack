@@ -77,8 +77,12 @@ class WebSocketServer {
       this._tm.table.removePlayer(seat);
       this._tm.removeConnection(socket);
       this._tm.broadcast('PLAYER_LEFT', { seat });
-      const phase = this._tm.table.phase;
-      if (phase === TablePhase.PLAYING) {
+      const table = this._tm.table;
+      const phase = table.phase;
+
+      if (table.getOccupiedSeats().length === 0 && phase !== TablePhase.WAITING) {
+        table.resetToWaiting();
+      } else if (phase === TablePhase.PLAYING) {
         this._broadcastGameState();
       } else if (phase === TablePhase.BETTING) {
         this._broadcastGameState();
