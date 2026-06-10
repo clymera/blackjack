@@ -15,6 +15,7 @@ class Player {
     this.bets = [0];
     this._activeHandIdx = 0;
     this.chipBalance = 0;
+    this.totalBought = 0;
     this.sittingOut = false;
   }
 

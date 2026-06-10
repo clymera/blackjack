@@ -468,6 +468,7 @@ class WebSocketServer {
         currentBet: player.bets[0],
         status: player.status,
         chipBalance: player.chipBalance,
+        totalBought: player.totalBought,
         sittingOut: player.sittingOut,
         activeHandIndex: player._activeHandIdx,
         hands,

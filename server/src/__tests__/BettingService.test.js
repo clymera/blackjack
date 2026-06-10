@@ -16,6 +16,22 @@ describe('BettingService — buyChips', () => {
     expect(player.chipBalance).toBe(600);
   });
 
+  test('accumulates totalBought across multiple purchases', () => {
+    const player = makePlayer(0);
+    svc.buyChips(player, 500);
+    svc.buyChips(player, 1000);
+    expect(player.totalBought).toBe(1500);
+  });
+
+  test('totalBought is independent of chip balance changes', () => {
+    const player = makePlayer(0);
+    svc.buyChips(player, 500);
+    player.chipBalance -= 200; // simulate losing chips
+    svc.buyChips(player, 100);
+    expect(player.totalBought).toBe(600);
+    expect(player.chipBalance).toBe(400);
+  });
+
   test('throws if amount is 0', () => {
     expect(() => svc.buyChips(makePlayer(), 0)).toThrow();
   });

@@ -2,6 +2,7 @@ class BettingService {
   buyChips(player, amount) {
     if (amount <= 0) throw new Error('Amount must be positive');
     player.chipBalance += amount;
+    player.totalBought += amount;
   }
 
   placeBet(player, amount) {

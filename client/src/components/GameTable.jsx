@@ -6,6 +6,7 @@ import { HintTooltip } from './HintTooltip';
 import { FeedbackPanel } from './FeedbackPanel';
 import { BettingPanel } from './BettingPanel';
 import { ChipDisplay } from './ChipDisplay';
+import { Leaderboard } from './Leaderboard';
 
 // ── Out of chips modal ────────────────────────────────────────────────────────
 
@@ -39,35 +40,6 @@ function OutOfChipsModal({ onBuyChips, onLeave }) {
   );
 }
 
-// ── Sidebar — player list ────────────────────────────────────────────────────
-
-function PlayerList({ players, activeSeat, localSeat }) {
-  return (
-    <aside style={{ width: '160px', flexShrink: 0 }}>
-      <h4 style={{ margin: '0 0 0.75rem', color: '#aaa', fontSize: '0.85rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-        Players
-      </h4>
-      {players.map(p => (
-        <div
-          key={p.seat}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.4rem',
-            padding: '0.3rem 0',
-            color: p.seat === localSeat ? '#7ab' : '#e8e8e8',
-            fontWeight: p.seat === activeSeat ? 'bold' : 'normal',
-          }}
-        >
-          <span style={{ width: '0.75rem', textAlign: 'center', color: '#3d8b3d' }}>
-            {p.seat === activeSeat ? '▶' : ''}
-          </span>
-          <span>{p.name}{p.seat === localSeat ? ' (you)' : ''}</span>
-        </div>
-      ))}
-    </aside>
-  );
-}
 
 // ── Round result banner ───────────────────────────────────────────────────────
 
@@ -154,7 +126,26 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
   }
 
   if (gameState.phase === 'BETTING') {
-    return <BettingPanel key="betting" gameState={gameState} localSeat={localSeat} onBuyChips={onBuyChips} onPlaceBet={onPlaceBet} onSitOut={onSitOut} />;
+    return (
+      <div style={{ display: 'flex', gap: '1.5rem', padding: '1rem', maxWidth: '960px', margin: '0 auto' }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <BettingPanel
+            key="betting"
+            gameState={gameState}
+            localSeat={localSeat}
+            onBuyChips={onBuyChips}
+            onPlaceBet={onPlaceBet}
+            onSitOut={onSitOut}
+          />
+        </div>
+        <Leaderboard
+          players={gameState.players}
+          activeSeat={gameState.activeSeat}
+          localSeat={localSeat}
+          phase="BETTING"
+        />
+      </div>
+    );
   }
 
   const { players, dealer, phase, shoeInfo, activeSeat, canDoubleDown, canSplit } = gameState;
@@ -223,8 +214,14 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
         />
       </div>
 
-      {/* ── player list sidebar ── */}
-      <PlayerList players={players} activeSeat={activeSeat} localSeat={localSeat} />
+      {/* ── leaderboard sidebar ── */}
+      <Leaderboard
+        players={players}
+        activeSeat={activeSeat}
+        localSeat={localSeat}
+        phase={phase}
+        roundResult={roundResult}
+      />
     </div>
   );
 }
