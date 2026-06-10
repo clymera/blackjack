@@ -772,3 +772,92 @@ describe('WebSocket — DOUBLE_DOWN / SPLIT error guards', () => {
     await stopServer(s2.httpServer);
   });
 });
+
+// ── Regression: handResult.bet must reflect actual wager, not 0 ──────────────
+// Bug: _settleRound zeroed player.bets[i] before _buildRoundResult read them,
+// so every split hand's bet showed as 0 in the ROUND_RESULT payload.
+
+describe('WebSocket — ROUND_RESULT preserves per-hand bets after split', () => {
+  // P=[3,3] pair → split; hand0 gets 2 → stand; hand1 gets 5 → stand
+  // Dealer=[7,K]=17 → both hands lose (3+2=5, 3+5=8)
+  // Bet 100; split adds 100 → bets=[100,100]
+  let httpServer, port, client;
+
+  beforeAll(async () => {
+    ({ httpServer, port } = await startServer(
+      makeStackedShoe([
+        c('3'), c('7'), c('3'), c('K', 'diamonds'),  // P1-c1, D-c1, P1-c2, D-c2
+        c('2'),                                        // hand0 second card after split
+        c('5'),                                        // hand1 second card (deferred)
+      ])
+    ));
+    client = await openClient(port);
+    action(client, 'JOIN', { name: 'Alice' });
+    await collectMsgs(client, 2);
+    action(client, 'BUY_CHIPS', { amount: 500 });
+    await collectMsgs(client, 1);
+    action(client, 'PLACE_BET', { amount: 100 });
+    await collectMsgs(client, 1); // PLAYING
+    action(client, 'SPLIT');
+    await collectMsgs(client, 1); // hand0 dealt 2nd card
+  });
+
+  afterAll(async () => { client.close(); await stopServer(httpServer); });
+
+  test('handResults contain correct bet amounts, not 0', async () => {
+    // Stand hand0 → advances to hand1 (dealt its 2nd card)
+    action(client, 'STAND');
+    await collectMsgs(client, 1);
+    // Stand hand1 → round ends
+    const p = collectMsgs(client, 2); // GAME_STATE(ROUND_RESULT) + ROUND_RESULT
+    action(client, 'STAND');
+    const [, rr] = await p;
+
+    expect(rr.event).toBe('ROUND_RESULT');
+    const { handResults } = rr.payload.outcomes[0];
+    expect(handResults).toHaveLength(2);
+    expect(handResults[0].bet).toBe(100);  // was 0 before fix
+    expect(handResults[1].bet).toBe(100);  // was 0 before fix
+  });
+});
+
+describe('WebSocket — ROUND_RESULT preserves per-hand bets after split + double', () => {
+  // P=[8,8] pair → split; hand0 gets 3 (8+3=11) → double (bet 50→100) gets K (bust);
+  // hand1 gets 4 (8+4=12) → stand; Dealer=[7,K]=17 → hand1 loses
+  let httpServer, port, client;
+
+  beforeAll(async () => {
+    ({ httpServer, port } = await startServer(
+      makeStackedShoe([
+        c('8'), c('7'), c('8'), c('K', 'diamonds'),  // P1-c1, D-c1, P1-c2, D-c2
+        c('3'),                                        // hand0 second card after split → 8+3=11
+        c('K', 'clubs'),                               // double-down card → 8+3+K=bust
+        c('4'),                                        // hand1 second card (deferred) → 8+4=12
+      ])
+    ));
+    client = await openClient(port);
+    action(client, 'JOIN', { name: 'Alice' });
+    await collectMsgs(client, 2);
+    action(client, 'BUY_CHIPS', { amount: 500 });
+    await collectMsgs(client, 1);
+    action(client, 'PLACE_BET', { amount: 50 });
+    await collectMsgs(client, 1); // PLAYING
+    action(client, 'SPLIT');
+    await collectMsgs(client, 1); // hand0 dealt 3 (8+3=11)
+    action(client, 'DOUBLE_DOWN');
+    await collectMsgs(client, 1); // hand0 busts, advances to hand1
+  });
+
+  afterAll(async () => { client.close(); await stopServer(httpServer); });
+
+  test('hand0 bet reflects doubled amount (100), hand1 reflects original (50)', async () => {
+    const p = collectMsgs(client, 2); // GAME_STATE(ROUND_RESULT) + ROUND_RESULT
+    action(client, 'STAND');
+    const [, rr] = await p;
+
+    const { handResults } = rr.payload.outcomes[0];
+    expect(handResults).toHaveLength(2);
+    expect(handResults[0].bet).toBe(100); // doubled from 50 → 100
+    expect(handResults[1].bet).toBe(50);  // original split bet
+  });
+});
