@@ -174,13 +174,12 @@ class WebSocketServer {
     if (!table.canDoubleDown(seat)) {
       return this._tm.sendError(socket, 'Double down not available.');
     }
+    if (!table.canAffordDouble(seat)) {
+      return this._tm.sendError(socket, 'Insufficient chips to double down.');
+    }
 
     const player = table.getPlayer(seat);
-    try {
-      this._betting.doubleDown(player);
-    } catch (err) {
-      return this._tm.sendError(socket, err.message);
-    }
+    this._betting.doubleDown(player);
 
     table.playerDoubleDown(seat);
 
@@ -389,6 +388,7 @@ class WebSocketServer {
       phase: table.phase,
       activeSeat: table.activeSeat,
       canDoubleDown: table.canDoubleDown(table.activeSeat),
+      canAffordDouble: table.canAffordDouble(table.activeSeat),
       canSplit: table.canSplit(table.activeSeat),
       variant: table.variant.name,
       availableVariants: registry.list(),

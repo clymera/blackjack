@@ -233,7 +233,12 @@ class Table {
     const player = this._seats[seat - 1];
     if (!player) return false;
     const hand = player.hands[player._activeHandIdx];
-    if (!this._variant.canDoubleDown(hand)) return false;
+    return this._variant.canDoubleDown(hand);
+  }
+
+  canAffordDouble(seat) {
+    if (!this.canDoubleDown(seat)) return false;
+    const player = this._seats[seat - 1];
     return player.chipBalance >= player.bets[player._activeHandIdx];
   }
 

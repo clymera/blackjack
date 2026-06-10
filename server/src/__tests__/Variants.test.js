@@ -436,6 +436,24 @@ describe('Table — DDM variant deals 1 card per player', () => {
     expect(table.getOutcome(1)).toBe('lose');
   });
 
+  test('player Ace vs dealer Ace no BJ: canDoubleDown true regardless of chip balance', () => {
+    // Regression: player bet all chips → chipBalance=0, but canDoubleDown must still be true
+    // because the variant permits doubling. canAffordDouble reports the chip constraint.
+    // Shoe: P1=A, D=A, D-hole=9 (dealer 20, no BJ)
+    const shoe = makeShoe([c('A'), c('A'), c('9'), c('5')]);
+    const table = makeTable('double-down-madness', shoe);
+    const p = new Player('Tester');
+    p.chipBalance = 0; // bet all chips — nothing left to cover a double
+    p.bets[0] = 100;
+    const seat = table.addPlayer(p);
+    table.startBetting();
+    table.startRound();
+    expect(table.phase).toBe('PLAYING');
+    expect(p.hands[0].getCards()[0].rank).toBe('A');
+    expect(table.canDoubleDown(seat)).toBe(true);    // variant allows it
+    expect(table.canAffordDouble(seat)).toBe(false); // but no chips to cover
+  });
+
   test('double-down blackjack pays 3:2 on doubled bet (bug regression)', () => {
     // Bug: player dealt 10, doubles, receives Ace → [10,A]=21 (BJ).
     // Original bet $100, after double $200. Should pay 3:2 → net +$300 (total $500).
