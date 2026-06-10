@@ -5,6 +5,7 @@ const { Card } = require('./domain/Card');
 const { TablePhase } = require('./domain/Table');
 const { BasicStrategyAdvisor } = require('./domain/BasicStrategyAdvisor');
 const { BettingService } = require('./domain/BettingService');
+const { registry } = require('./domain/VariantRegistry');
 
 const VALID_BUY_AMOUNTS = [100, 500, 1000];
 const BUY_CHIPS_VALID_PHASES = [TablePhase.WAITING, TablePhase.BETTING, TablePhase.ROUND_RESULT];
@@ -173,13 +174,12 @@ class WebSocketServer {
     if (!table.canDoubleDown(seat)) {
       return this._tm.sendError(socket, 'Double down not available.');
     }
+    if (!table.canAffordDouble(seat)) {
+      return this._tm.sendError(socket, 'Insufficient chips to double down.');
+    }
 
     const player = table.getPlayer(seat);
-    try {
-      this._betting.doubleDown(player);
-    } catch (err) {
-      return this._tm.sendError(socket, err.message);
-    }
+    this._betting.doubleDown(player);
 
     table.playerDoubleDown(seat);
 
@@ -312,7 +312,8 @@ class WebSocketServer {
     const dealerUpCard = table.dealer.hand.getCards()[0];
     if (!dealerUpCard) return this._tm.sendError(socket, 'Dealer has no visible card.');
 
-    const action = this._advisor.getRecommendation(player.hand, dealerUpCard);
+    const advisor = this._tm.table.variant.getAdvisor() || this._advisor;
+    const action = advisor.getRecommendation(player.hand, dealerUpCard);
     const reasoning = this._buildReasoning(player.hand, dealerUpCard, action);
     this._tm.send(socket, 'HINT_RESPONSE', { action, reasoning });
   }
@@ -387,7 +388,10 @@ class WebSocketServer {
       phase: table.phase,
       activeSeat: table.activeSeat,
       canDoubleDown: table.canDoubleDown(table.activeSeat),
+      canAffordDouble: table.canAffordDouble(table.activeSeat),
       canSplit: table.canSplit(table.activeSeat),
+      variant: table.variant.name,
+      availableVariants: registry.list(),
       players: this._serializePlayers(),
       dealer: {
         cards: dealerCards.map((c, i) =>
@@ -409,12 +413,13 @@ class WebSocketServer {
         const player = table.getPlayer(seat);
         const seatOutcomes = table.getOutcomes(seat) || [];
 
+        const advisor = table.variant.getAdvisor() || this._advisor;
         const actionLog = table.getActionLog(seat).map(entry => {
           let recommendation = null;
           if (entry.dealerUpCard) {
             const h = new Hand();
             entry.playerCards.forEach(c => h.addCard(new Card(c.suit, c.rank)));
-            recommendation = this._advisor.getRecommendation(
+            recommendation = advisor.getRecommendation(
               h, new Card(entry.dealerUpCard.suit, entry.dealerUpCard.rank)
             );
           }

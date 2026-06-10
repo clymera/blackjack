@@ -79,7 +79,7 @@ describe('Table — double down', () => {
     expect(table.canDoubleDown(1)).toBe(false);
   });
 
-  test('canDoubleDown false when insufficient chips', () => {
+  test('canDoubleDown true but canAffordDouble false when insufficient chips', () => {
     const shoe = doubleDownShoe();
     const table = new Table({ shoe, ruleSet: new GameRuleSet() });
     const p = new Player('Alice');
@@ -88,7 +88,8 @@ describe('Table — double down', () => {
     table.addPlayer(p);
     table.startRound();
 
-    expect(table.canDoubleDown(1)).toBe(false);
+    expect(table.canDoubleDown(1)).toBe(true);
+    expect(table.canAffordDouble(1)).toBe(false);
   });
 
   test('playerDoubleDown throws if hand has more than 2 cards', () => {
@@ -100,7 +101,7 @@ describe('Table — double down', () => {
     table.addPlayer(p);
     table.startRound();
     table.playerHit(1);
-    expect(() => table.playerDoubleDown(1)).toThrow('initial two cards');
+    expect(() => table.playerDoubleDown(1)).toThrow('Double down not available');
   });
 });
 
