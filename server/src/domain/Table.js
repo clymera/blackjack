@@ -14,12 +14,13 @@ const TablePhase = {
 
 class Table {
   constructor({ shoe, ruleSet, maxSeats = 6, variant }) {
-    this._shoe = shoe;
-    this._ruleSet = ruleSet;
-    this._maxSeats = maxSeats;
     this._variant = variant || new StandardVariant();
+    this._shoe = shoe;
+    // Apply any variant-specific rule modifications before creating the Dealer.
+    this._ruleSet = this._variant.modifyRuleSet(ruleSet);
+    this._maxSeats = maxSeats;
     this._seats = new Array(maxSeats).fill(null); // index 0 → seat 1
-    this._dealer = new Dealer(ruleSet);
+    this._dealer = new Dealer(this._ruleSet);
     this._phase = TablePhase.WAITING;
     this._activeSeat = null;
     this._actionLogs = {};  // seat → [{action, playerCards, dealerUpCard}]
@@ -98,15 +99,18 @@ class Table {
       }
     }
 
-    // Standard deal: each active player card-1, dealer card-1, each player card-2, dealer card-2
+    // Deal initial cards. Variant controls how many cards players receive;
+    // dealer always gets two (one face-up, one hole card).
     for (const seat of activeSeats) {
       this._seats[seat - 1].receiveCard(this._shoe.deal());
     }
     this._dealer.receiveCard(this._shoe.deal());
-    for (const seat of activeSeats) {
-      this._seats[seat - 1].receiveCard(this._shoe.deal());
+    if (this._variant.getInitialPlayerCards() >= 2) {
+      for (const seat of activeSeats) {
+        this._seats[seat - 1].receiveCard(this._shoe.deal());
+      }
     }
-    this._dealer.receiveCard(this._shoe.deal());
+    this._dealer.receiveCard(this._shoe.deal()); // hole card
 
     // Pre-mark player blackjacks before the dealer peek so outcomes are correct
     // if the dealer also has blackjack (player BJ → push, others → lose).
@@ -156,20 +160,31 @@ class Table {
     this._assertTurn(seat);
     const player = this._seats[seat - 1];
     const handIdx = player._activeHandIdx;
-    if (!this._variant.canDoubleDown(player.hands[handIdx])) {
+    const hand = player.hands[handIdx];
+    if (!this._variant.canDoubleDown(hand)) {
       throw new Error('Double down not available');
     }
+    // Check BEFORE dealing — standsAfterDouble inspects the pre-card hand state.
+    const standAfter = this._variant.standsAfterDouble(hand);
     this._logAction(seat, 'doubleDown');
     player.receiveCard(this._shoe.deal());
-    player.handStatuses[handIdx] = PlayerStatus.STANDING;
-    this._advanceHand();
+    if (player.hands[handIdx].isBust()) {
+      player.handStatuses[handIdx] = PlayerStatus.BUST;
+      this._advanceHand();
+    } else if (standAfter) {
+      player.handStatuses[handIdx] = PlayerStatus.STANDING;
+      this._advanceHand();
+    }
+    // else: variant allows continued play (DDM re-double) — hand stays PLAYING
   }
 
   playerSplit(seat) {
     this._assertTurn(seat);
     const player = this._seats[seat - 1];
     const handIdx = player._activeHandIdx;
-    const cards = player.hands[handIdx].getCards();
+    const hand = player.hands[handIdx];
+    if (!this._variant.canSplit(hand)) throw new Error('Split not available for this variant');
+    const cards = hand.getCards();
     if (cards.length !== 2) throw new Error('Split requires exactly two cards');
     if (cards[0].rank !== cards[1].rank) throw new Error('Split requires a matching pair');
     if (player.hands.length >= MAX_SPLIT_HANDS) throw new Error(`Cannot exceed ${MAX_SPLIT_HANDS} hands`);
@@ -224,6 +239,7 @@ class Table {
     if (!player) return false;
     if (player.hands.length >= MAX_SPLIT_HANDS) return false;
     const hand = player.hands[player._activeHandIdx];
+    if (!this._variant.canSplit(hand)) return false;
     const cards = hand.getCards();
     if (cards.length !== 2) return false;
     if (cards[0].rank !== cards[1].rank) return false;
@@ -342,30 +358,21 @@ class Table {
   _computeOutcomes() {
     const dealerScore = this._dealer.hand.getScore();
     const dealerBJ = this._dealer.hand.isBlackjack();
+    const dealerBust = this._dealer.hand.isBust();
 
     for (const seat of this.getOccupiedSeats()) {
       const player = this._seats[seat - 1];
       if (player.sittingOut) continue;
 
-      const outcomes = player.hands.map((hand, i) => {
-        const handStatus = player.handStatuses[i];
-        let outcome;
-
-        if (handStatus === PlayerStatus.BLACKJACK) {
-          outcome = dealerBJ ? 'push' : 'blackjack';
-        } else if (handStatus === PlayerStatus.BUST || dealerBJ) {
-          outcome = 'lose';
-        } else if (this._dealer.hand.isBust()) {
-          outcome = 'win';
-        } else {
-          const ps = hand.getScore();
-          outcome = ps > dealerScore ? 'win' : ps < dealerScore ? 'lose' : 'push';
-        }
-
-        return outcome;
-      });
-
-      this._outcomes[seat] = outcomes;
+      this._outcomes[seat] = player.hands.map((hand, i) =>
+        this._variant.computeOutcome({
+          handStatus: player.handStatuses[i],
+          playerScore: hand.getScore(),
+          dealerScore,
+          dealerBJ,
+          dealerBust,
+        })
+      );
     }
   }
 
