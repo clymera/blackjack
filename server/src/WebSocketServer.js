@@ -313,7 +313,8 @@ class WebSocketServer {
     const dealerUpCard = table.dealer.hand.getCards()[0];
     if (!dealerUpCard) return this._tm.sendError(socket, 'Dealer has no visible card.');
 
-    const action = this._advisor.getRecommendation(player.hand, dealerUpCard);
+    const advisor = this._tm.table.variant.getAdvisor() || this._advisor;
+    const action = advisor.getRecommendation(player.hand, dealerUpCard);
     const reasoning = this._buildReasoning(player.hand, dealerUpCard, action);
     this._tm.send(socket, 'HINT_RESPONSE', { action, reasoning });
   }
@@ -412,12 +413,13 @@ class WebSocketServer {
         const player = table.getPlayer(seat);
         const seatOutcomes = table.getOutcomes(seat) || [];
 
+        const advisor = table.variant.getAdvisor() || this._advisor;
         const actionLog = table.getActionLog(seat).map(entry => {
           let recommendation = null;
           if (entry.dealerUpCard) {
             const h = new Hand();
             entry.playerCards.forEach(c => h.addCard(new Card(c.suit, c.rank)));
-            recommendation = this._advisor.getRecommendation(
+            recommendation = advisor.getRecommendation(
               h, new Card(entry.dealerUpCard.suit, entry.dealerUpCard.rank)
             );
           }

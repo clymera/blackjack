@@ -1,5 +1,6 @@
 const { IGameVariant } = require('./IGameVariant');
 const { PlayerStatus } = require('./Player');
+const { DoubleDownMadnessAdvisor } = require('./DoubleDownMadnessAdvisor');
 
 // Double Down Madness rules:
 //   - Each player receives ONE card to start (dealer gets two: one face-up, one hole).
@@ -42,6 +43,8 @@ class DoubleDownMadnessVariant extends IGameVariant {
   //   3. Dealer total of 22 → all standing wagers push (not a normal dealer win/bust).
   //   4. All other dealer busts → player wins.
   //   5. Otherwise: standard high-card comparison.
+  getAdvisor() { return new DoubleDownMadnessAdvisor(); }
+
   computeOutcome({ handStatus, playerScore, dealerScore, dealerBJ, dealerBust }) {
     if (handStatus === PlayerStatus.BUST) return 'lose';
     if (dealerBJ) return 'lose';
