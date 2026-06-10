@@ -219,6 +219,10 @@ describe('DoubleDownMadnessVariant', () => {
       expect(v.computeOutcome({ ...base, handStatus: PlayerStatus.BLACKJACK, dealerBJ: true })).toBe('lose');
     });
 
+    test('player BLACKJACK status (no dealer BJ) → pays blackjack (3:2)', () => {
+      expect(v.computeOutcome({ ...base, handStatus: PlayerStatus.BLACKJACK, playerScore: 21 })).toBe('blackjack');
+    });
+
     test('dealer bust with score 22 → standing player pushes', () => {
       expect(v.computeOutcome({ ...base, handStatus: PlayerStatus.STANDING, dealerBust: true, dealerScore: 22 })).toBe('push');
     });
@@ -430,6 +434,38 @@ describe('Table — DDM variant deals 1 card per player', () => {
     table.startRound();
     expect(table.phase).toBe('ROUND_RESULT');
     expect(table.getOutcome(1)).toBe('lose');
+  });
+
+  test('double-down blackjack pays 3:2 on doubled bet (bug regression)', () => {
+    // Bug: player dealt 10, doubles, receives Ace → [10,A]=21 (BJ).
+    // Original bet $100, after double $200. Should pay 3:2 → net +$300 (total $500).
+    // Was incorrectly paying 1:1 → net +$200.
+    //
+    // Shoe: P1=10, D=10(face-up), D-hole=8(dealer=18), DD-card=A
+    const shoe = makeShoe([c('10'), c('10'), c('8'), c('A')]);
+    const table = makeTable('double-down-madness', shoe);
+    const betting = new BettingService();
+    const p = new Player('Tester');
+    betting.buyChips(p, 500);
+    table.addPlayer(p);
+    table.startBetting();
+    betting.placeBet(p, 100);       // chipBalance = 400
+    table.startRound();
+    if (table.phase === 'ROUND_RESULT') return; // dealer BJ edge case
+
+    expect(p.hands[0].getCards()).toHaveLength(1);
+    expect(p.hands[0].getCards()[0].rank).toBe('10');
+
+    // Player doubles: bet 100→200, receives Ace → [10,A]=21 → BLACKJACK status
+    betting.doubleDown(p);          // chipBalance = 300, bets[0] = 200
+    table.playerDoubleDown(1);
+
+    expect(table.phase).toBe('ROUND_RESULT');
+    expect(table.getOutcome(1)).toBe('blackjack');
+
+    // Settle: 3:2 on $200 bet → floor(200*2.5)=500 returned → chipBalance = 300+500 = 800
+    betting.settleHand(p, 'blackjack', 0);
+    expect(p.chipBalance).toBe(800); // net gain = +300 on doubled $200 bet
   });
 
   test('table.variant.name is "double-down-madness"', () => {

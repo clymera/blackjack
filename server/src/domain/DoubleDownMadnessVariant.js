@@ -47,9 +47,12 @@ class DoubleDownMadnessVariant extends IGameVariant {
 
   computeOutcome({ handStatus, playerScore, dealerScore, dealerBJ, dealerBust }) {
     if (handStatus === PlayerStatus.BUST) return 'lose';
+    // Dealer blackjack beats all hands in DDM — including any player natural 21.
     if (dealerBJ) return 'lose';
     if (dealerBust && dealerScore === 22) return 'push';
     if (dealerBust) return 'win';
+    // Natural 21 (set by playerDoubleDown when the two-card hand scores 21) pays 3:2.
+    if (handStatus === PlayerStatus.BLACKJACK) return 'blackjack';
     return playerScore > dealerScore ? 'win' : playerScore < dealerScore ? 'lose' : 'push';
   }
 }

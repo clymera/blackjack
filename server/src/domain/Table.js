@@ -168,8 +168,13 @@ class Table {
     const standAfter = this._variant.standsAfterDouble(hand);
     this._logAction(seat, 'doubleDown');
     player.receiveCard(this._shoe.deal());
-    if (player.hands[handIdx].isBust()) {
+    const newHand = player.hands[handIdx];
+    if (newHand.isBust()) {
       player.handStatuses[handIdx] = PlayerStatus.BUST;
+      this._advanceHand();
+    } else if (newHand.isBlackjack()) {
+      // A double that produces a 2-card natural 21 is a blackjack regardless of variant.
+      player.handStatuses[handIdx] = PlayerStatus.BLACKJACK;
       this._advanceHand();
     } else if (standAfter) {
       player.handStatuses[handIdx] = PlayerStatus.STANDING;
