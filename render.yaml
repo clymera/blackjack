@@ -20,4 +20,4 @@ services:
     publishDir: dist
     envVars:
       - key: VITE_WS_URL
-        value: wss://blackjack-server.onrender.com
+        value: wss://blackjack-server-tfbv.onrender.com
