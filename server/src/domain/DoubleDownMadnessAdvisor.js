@@ -30,7 +30,7 @@ const HARD_DDM = [
   [H, H, H, H, H, H, H, H, H, H], //  5
   [H, H, H, H, H, H, H, H, H, H], //  6
   [H, H, H, H, H, H, H, H, H, H], //  7
-  [H, H, H, H, D, D, H, H, H, H], //  8  D vs 6-7
+  [H, H, H, D, D, D, H, H, H, H], //  8  D vs 5-7
   [H, D, D, D, D, D, D, H, H, H], //  9  D vs 3-8
   [D, D, D, D, D, D, D, D, H, H], // 10  D vs 2-9
   [D, D, D, D, D, D, D, D, D, D], // 11  D vs all
@@ -52,10 +52,10 @@ const SOFT_DDM = [
 //   2  3  4  5  6  7  8  9  T  A
   [H, D, D, D, D, D, D, H, H, H], // soft 12  A+A    D vs 3-8
   [H, H, D, D, D, D, D, H, H, H], // soft 13  A+2    D vs 4-8
-  [H, H, D, D, D, D, D, H, H, H], // soft 14  A+3    D vs 4-8
-  [H, H, H, D, D, D, D, H, H, H], // soft 15  A+4    D vs 5-8
-  [H, H, H, H, D, D, D, H, H, H], // soft 16  A+5    D vs 6-8
-  [D, D, D, D, D, S, S, H, H, H], // soft 17  A+6    D vs 2-6, S vs 7-8, H vs 9-A
+  [H, H, H, D, D, D, H, H, H, H], // soft 14  A+3    D vs 5-7
+  [H, H, H, H, D, H, H, H, H, H], // soft 15  A+4    D vs 6
+  [H, H, H, H, D, H, H, H, H, H], // soft 16  A+5    D vs 6
+  [H, H, H, H, D, D, H, H, H, H], // soft 17  A+6    D vs 6-7, H elsewhere
   [S, S, S, D, D, S, S, H, H, H], // soft 18  A+7    S vs 2-4, D vs 5-6, S vs 7-8, H vs 9-A
   [S, S, S, S, S, S, S, S, S, S], // soft 19+  A+8+  all S
 ];

@@ -30,10 +30,10 @@ describe('DoubleDownMadnessAdvisor — first card rules', () => {
   });
 
   test('non-10-point, non-Ace single card falls through to hard table', () => {
-    // Single 8 vs dealer 6 → double (per hard 8 row)
-    expect(advisor.getRecommendation(hand(['♠','8']), card('6'))).toBe('double');
-    // Single 8 vs dealer 5 → hit (below D threshold for hard 8)
-    expect(advisor.getRecommendation(hand(['♠','8']), card('5'))).toBe('hit');
+    // Single 8 vs dealer 5 → double (D vs 5-7 per hard 8 row)
+    expect(advisor.getRecommendation(hand(['♠','8']), card('5'))).toBe('double');
+    // Single 8 vs dealer 4 → hit (below D threshold for hard 8)
+    expect(advisor.getRecommendation(hand(['♠','8']), card('4'))).toBe('hit');
   });
 });
 
@@ -63,10 +63,11 @@ describe('DoubleDownMadnessAdvisor — hard totals', () => {
     }
   });
 
-  describe('hard 8 — D vs 6-7', () => {
+  describe('hard 8 — D vs 5-7', () => {
+    test('double vs 5', () => expect(advisor.getRecommendation(hand(['♠','3'],['♥','5']), card('5'))).toBe('double'));
     test('double vs 6', () => expect(advisor.getRecommendation(hand(['♠','3'],['♥','5']), card('6'))).toBe('double'));
     test('double vs 7', () => expect(advisor.getRecommendation(hand(['♠','3'],['♥','5']), card('7'))).toBe('double'));
-    test('hit vs 5',   () => expect(advisor.getRecommendation(hand(['♠','3'],['♥','5']), card('5'))).toBe('hit'));
+    test('hit vs 4',   () => expect(advisor.getRecommendation(hand(['♠','3'],['♥','5']), card('4'))).toBe('hit'));
     test('hit vs 8',   () => expect(advisor.getRecommendation(hand(['♠','3'],['♥','5']), card('8'))).toBe('hit'));
     test('hit vs Ace', () => expect(advisor.getRecommendation(hand(['♠','3'],['♥','5']), card('A'))).toBe('hit'));
   });
@@ -153,34 +154,35 @@ describe('DoubleDownMadnessAdvisor — soft totals', () => {
     test('hit vs Ace',  () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','2']), card('A'))).toBe('hit'));
   });
 
-  describe('soft 14 (A+3) — D vs 4-8, H elsewhere', () => {
-    test('hit vs 3',    () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','3']), card('3'))).toBe('hit'));
-    test('double vs 4', () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','3']), card('4'))).toBe('double'));
-    test('double vs 8', () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','3']), card('8'))).toBe('double'));
+  describe('soft 14 (A+3) — D vs 5-7, H elsewhere', () => {
+    test('hit vs 4',    () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','3']), card('4'))).toBe('hit'));
+    test('double vs 5', () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','3']), card('5'))).toBe('double'));
+    test('double vs 7', () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','3']), card('7'))).toBe('double'));
+    test('hit vs 8',    () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','3']), card('8'))).toBe('hit'));
     test('hit vs 9',    () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','3']), card('9'))).toBe('hit'));
   });
 
-  describe('soft 15 (A+4) — D vs 5-8, H elsewhere', () => {
-    test('hit vs 4',    () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','4']), card('4'))).toBe('hit'));
-    test('double vs 5', () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','4']), card('5'))).toBe('double'));
-    test('double vs 8', () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','4']), card('8'))).toBe('double'));
+  describe('soft 15 (A+4) — D vs 6 only, H elsewhere', () => {
+    test('hit vs 5',    () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','4']), card('5'))).toBe('hit'));
+    test('double vs 6', () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','4']), card('6'))).toBe('double'));
+    test('hit vs 7',    () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','4']), card('7'))).toBe('hit'));
     test('hit vs 9',    () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','4']), card('9'))).toBe('hit'));
   });
 
-  describe('soft 16 (A+5) — D vs 6-8, H elsewhere', () => {
+  describe('soft 16 (A+5) — D vs 6 only, H elsewhere', () => {
     test('hit vs 5',    () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','5']), card('5'))).toBe('hit'));
     test('double vs 6', () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','5']), card('6'))).toBe('double'));
-    test('double vs 8', () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','5']), card('8'))).toBe('double'));
+    test('hit vs 7',    () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','5']), card('7'))).toBe('hit'));
     test('hit vs 9',    () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','5']), card('9'))).toBe('hit'));
   });
 
-  describe('soft 17 (A+6) — D vs 2-6, S vs 7-8, H vs 9-A', () => {
-    test('double vs 2', () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','6']), card('2'))).toBe('double'));
+  describe('soft 17 (A+6) — H vs 2-5, D vs 6-7, H vs 8-A', () => {
+    test('hit vs 2',    () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','6']), card('2'))).toBe('hit'));
+    test('hit vs 5',    () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','6']), card('5'))).toBe('hit'));
     test('double vs 6', () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','6']), card('6'))).toBe('double'));
-    test('stand vs 7',  () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','6']), card('7'))).toBe('stand'));
-    test('stand vs 8',  () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','6']), card('8'))).toBe('stand'));
+    test('double vs 7', () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','6']), card('7'))).toBe('double'));
+    test('hit vs 8',    () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','6']), card('8'))).toBe('hit'));
     test('hit vs 9',    () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','6']), card('9'))).toBe('hit'));
-    test('hit vs 10',   () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','6']), card('10'))).toBe('hit'));
     test('hit vs Ace',  () => expect(advisor.getRecommendation(hand(['♠','A'],['♥','6']), card('A'))).toBe('hit'));
   });
 
