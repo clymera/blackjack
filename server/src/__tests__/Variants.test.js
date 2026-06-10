@@ -264,10 +264,15 @@ describe('VariantRegistry', () => {
     expect(registry.get('unknown-variant')).toBeNull();
   });
 
-  test('list() contains both registered names', () => {
-    const names = registry.list();
+  test('list() contains both registered variants as { name, description } objects', () => {
+    const variants = registry.list();
+    const names = variants.map(v => v.name);
     expect(names).toContain('standard');
     expect(names).toContain('double-down-madness');
+    variants.forEach(v => {
+      expect(typeof v.name).toBe('string');
+      expect(typeof v.description).toBe('string');
+    });
   });
 
   test('independent VariantRegistry instances have separate instances', () => {

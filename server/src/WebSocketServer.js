@@ -89,7 +89,7 @@ class WebSocketServer {
 
   // ── handlers ─────────────────────────────────────────────────────────────────
 
-  _handleJoin(socket, { name }) {
+  _handleJoin(socket, { name, variant }) {
     if (!name || typeof name !== 'string' || !name.trim()) {
       return this._tm.sendError(socket, 'JOIN requires a non-empty name.');
     }
@@ -98,6 +98,12 @@ class WebSocketServer {
 
     if (table.isFull()) {
       return this._tm.send(socket, 'TABLE_FULL', { message: 'Table is full.' });
+    }
+
+    // First joiner may request a variant while the table is still empty.
+    if (variant && table.phase === TablePhase.WAITING && table.getOccupiedSeats().length === 0) {
+      const v = registry.get(variant);
+      if (v) table.setVariant(v);
     }
 
     const player = new Player(name.trim());

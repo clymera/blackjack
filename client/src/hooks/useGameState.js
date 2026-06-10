@@ -1,11 +1,12 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useWebSocket } from './useWebSocket';
 
 const WS_URL = import.meta.env.VITE_WS_URL || 'ws://localhost:8080';
+const API_URL = WS_URL.replace('wss://', 'https://').replace('ws://', 'http://');
 
 export function useGameState() {
   const { connected, sendMessage, setListener } = useWebSocket(WS_URL);
-  const [screen, setScreen] = useState('join');
+  const [screen, setScreen] = useState('lobby');
   const [joinError, setJoinError] = useState(null);
   const [gameState, setGameState] = useState(null);
   const [roundResult, setRoundResult] = useState(null);
@@ -13,9 +14,26 @@ export function useGameState() {
   const [hint, setHint] = useState(null);
   const [localSeat, setLocalSeat] = useState(null);
   const [preRoundBalance, setPreRoundBalance] = useState(null);
+  const [tableInfo, setTableInfo] = useState(null);
+  const [tableInfoError, setTableInfoError] = useState(null);
   const reshuffleTimer = useRef(null);
   const localSeatRef = useRef(null);
   const prevPhaseRef = useRef(null);
+
+  const fetchTableInfo = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_URL}/api/table`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data = await res.json();
+      setTableInfo(data);
+      setTableInfoError(null);
+    } catch (err) {
+      setTableInfoError(err.message);
+    }
+  }, []);
+
+  // Fetch table info once on mount to populate the lobby.
+  useEffect(() => { fetchTableInfo(); }, [fetchTableInfo]);
 
   useEffect(() => {
     setListener((msg) => {
@@ -73,7 +91,13 @@ export function useGameState() {
     hint,
     localSeat,
     preRoundBalance,
-    join: (name) => sendMessage('JOIN', { name }),
+    tableInfo,
+    tableInfoError,
+    fetchTableInfo,
+    join: (name, variant) => {
+      setJoinError(null);
+      sendMessage('JOIN', { name, variant });
+    },
     buyChips: (amount) => sendMessage('BUY_CHIPS', { amount }),
     placeBet: (amount) => sendMessage('PLACE_BET', { amount }),
     sitOut: () => sendMessage('SIT_OUT'),

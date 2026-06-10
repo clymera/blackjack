@@ -16,7 +16,7 @@ class Table {
   constructor({ shoe, ruleSet, maxSeats = 6, variant }) {
     this._variant = variant || new StandardVariant();
     this._shoe = shoe;
-    // Apply any variant-specific rule modifications before creating the Dealer.
+    this._baseRuleSet = ruleSet; // kept so setVariant can re-apply modifyRuleSet cleanly
     this._ruleSet = this._variant.modifyRuleSet(ruleSet);
     this._maxSeats = maxSeats;
     this._seats = new Array(maxSeats).fill(null); // index 0 → seat 1
@@ -273,6 +273,15 @@ class Table {
   get dealer() { return this._dealer; }
   get maxSeats() { return this._maxSeats; }
   get variant() { return this._variant; }
+
+  // Swap the active variant. Only allowed when table is WAITING with no seated players.
+  setVariant(variant) {
+    if (this._phase !== TablePhase.WAITING) throw new Error('Cannot change variant while game is in progress');
+    if (this.getOccupiedSeats().length > 0) throw new Error('Cannot change variant with players seated');
+    this._variant = variant;
+    this._ruleSet = variant.modifyRuleSet(this._baseRuleSet);
+    this._dealer = new Dealer(this._ruleSet);
+  }
 
   // Returns the first hand's outcome for backwards compat.
   getOutcome(seat) {

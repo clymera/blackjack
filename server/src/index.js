@@ -20,9 +20,22 @@ const tableManager = new TableManager(table);
 // Render to mark the instance unhealthy, restart it, and briefly overlap two
 // instances — which means players land on different in-memory tables.
 const httpServer = http.createServer((req, res) => {
+  // Allow cross-origin requests so the React dev server (different port) can call the API.
+  res.setHeader('Access-Control-Allow-Origin', '*');
+
   if (req.method === 'GET' && req.url === '/health') {
     res.writeHead(200, { 'Content-Type': 'text/plain' });
     res.end('ok');
+  } else if (req.method === 'GET' && req.url === '/api/table') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({
+      variant: table.variant.name,
+      variantDescription: table.variant.description,
+      availableVariants: registry.list(),
+      playerCount: table.getOccupiedSeats().length,
+      maxPlayers: table.maxSeats,
+      phase: table.phase,
+    }));
   } else {
     res.writeHead(404);
     res.end();

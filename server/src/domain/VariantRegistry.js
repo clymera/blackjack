@@ -14,9 +14,9 @@ class VariantRegistry {
     return this._variants.get(name) ?? null;
   }
 
-  // Returns all registered variant names.
+  // Returns all registered variants as { name, description } objects.
   list() {
-    return [...this._variants.keys()];
+    return [...this._variants.entries()].map(([name, v]) => ({ name, description: v.description }));
   }
 }
 

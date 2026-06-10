@@ -7,6 +7,7 @@ import { FeedbackPanel } from './FeedbackPanel';
 import { BettingPanel } from './BettingPanel';
 import { ChipDisplay } from './ChipDisplay';
 import { Leaderboard } from './Leaderboard';
+import { VariantBadge } from './VariantBadge';
 
 // ── Out of chips modal ────────────────────────────────────────────────────────
 
@@ -148,7 +149,7 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
     );
   }
 
-  const { players, dealer, phase, shoeInfo, activeSeat, canDoubleDown, canAffordDouble, canSplit } = gameState;
+  const { players, dealer, phase, shoeInfo, activeSeat, canDoubleDown, canAffordDouble, canSplit, variant } = gameState;
   const me = players.find(p => p.seat === localSeat) ?? players[0];
   const isRoundOver = phase === 'ROUND_RESULT';
   const isPlayerTurn = phase === 'PLAYING' && activeSeat === localSeat;
@@ -163,8 +164,9 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
 
       {/* ── main table area ── */}
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: '1rem', marginBottom: '0.5rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.5rem', flexWrap: 'wrap' }}>
           <h2 style={{ margin: 0 }}>Blackjack</h2>
+          <VariantBadge variant={variant} />
           {me && <ChipDisplay balance={me.chipBalance} prevBalance={isRoundOver ? preRoundBalance : null} />}
         </div>
 
