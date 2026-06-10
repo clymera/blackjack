@@ -71,29 +71,70 @@ function PlayerList({ players, activeSeat, localSeat }) {
 
 // ── Round result banner ───────────────────────────────────────────────────────
 
-function ResultBanner({ myResult, dealerScore, playerName, preRoundBalance }) {
+const OUTCOME_LABELS = {
+  win:       'You win!',
+  lose:      'You lose.',
+  push:      'Push.',
+  blackjack: 'Blackjack!',
+};
+
+const OUTCOME_COLORS = {
+  win:       '#4caf50',
+  blackjack: '#4caf50',
+  lose:      '#f44336',
+  push:      '#aaa',
+};
+
+export function ResultBanner({ myResult, dealerScore, playerName, preRoundBalance }) {
   if (!myResult) return null;
-  const labels = {
-    win:       '🏆 You win!',
-    lose:      '💀 You lose.',
-    push:      '🤝 Push.',
-    blackjack: '🃏 Blackjack!',
-  };
+
   const netChange = preRoundBalance != null ? myResult.chipBalance - preRoundBalance : null;
+  const netColor  = netChange > 0 ? '#4caf50' : netChange < 0 ? '#f44336' : '#aaa';
+  const netText   = netChange != null ? `${netChange > 0 ? '+' : ''}${netChange} chips` : null;
+
+  const handResults = myResult.handResults;
+  const isMultiHand = handResults && handResults.length > 1;
+
   return (
     <div style={{ marginTop: '1rem', padding: '0.75rem', background: '#1a1a1a', borderRadius: '6px' }}>
-      <strong>{labels[myResult.outcome]}</strong>
-      <span style={{ marginLeft: '0.5rem', color: '#aaa', fontSize: '0.85rem' }}>
-        ({playerName}: {myResult.playerScore} — Dealer: {dealerScore})
-      </span>
-      {netChange !== null && (
-        <span style={{
-          marginLeft: '0.75rem',
-          fontWeight: 'bold',
-          color: netChange > 0 ? '#4caf50' : netChange < 0 ? '#f44336' : '#aaa',
-        }}>
-          {netChange > 0 ? '+' : ''}{netChange} chips
-        </span>
+      {isMultiHand ? (
+        // Split-hand display: one row per hand, net total on its own line below
+        <>
+          {handResults.map((h, i) => (
+            <div key={i} style={{ marginBottom: '0.3rem', fontSize: '0.9rem' }}>
+              <span style={{ color: '#aaa', marginRight: '0.4rem' }}>Hand {i + 1}:</span>
+              <strong style={{ color: OUTCOME_COLORS[h.outcome] }}>
+                {OUTCOME_LABELS[h.outcome]}
+              </strong>
+              <span style={{ marginLeft: '0.5rem', color: '#aaa', fontSize: '0.85rem' }}>
+                ({playerName}: {h.playerScore} — Dealer: {dealerScore})
+              </span>
+              {h.bet != null && (
+                <span style={{ marginLeft: '0.5rem', color: '#888', fontSize: '0.82rem' }}>
+                  Bet: {h.bet}
+                </span>
+              )}
+            </div>
+          ))}
+          {netText && (
+            <div style={{ marginTop: '0.4rem', fontWeight: 'bold', color: netColor }}>
+              {netText}
+            </div>
+          )}
+        </>
+      ) : (
+        // Single-hand display: outcome, score, and net all on one line
+        <>
+          <strong>{OUTCOME_LABELS[myResult.outcome]}</strong>
+          <span style={{ marginLeft: '0.5rem', color: '#aaa', fontSize: '0.85rem' }}>
+            ({playerName}: {myResult.playerScore} — Dealer: {dealerScore})
+          </span>
+          {netText && (
+            <span style={{ marginLeft: '0.75rem', fontWeight: 'bold', color: netColor }}>
+              {netText}
+            </span>
+          )}
+        </>
       )}
       <FeedbackPanel actionLog={myResult.actionLog} />
     </div>
