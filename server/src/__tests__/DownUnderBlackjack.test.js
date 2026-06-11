@@ -260,37 +260,71 @@ describe('DownUnderStrategyAdvisor — construction', () => {
   });
 });
 
-describe('DownUnderStrategyAdvisor.getRecommendation() — placeholder tables (all S)', () => {
-  // All tables are filled with 'stand'. Verify the lookup machinery works for
-  // representative cells across all three tiers and hand types.
+describe('DownUnderStrategyAdvisor.getRecommendation() — real strategy tables', () => {
+  function softHand(r1, r2) { const h = new Hand(); h.addCard(c(r1)); h.addCard(c(r2)); return h; }
 
-  const tiers = ['small', 'medium', 'high'];
-  const dealers = ['2', '7', 'A'];
+  // ── Small tier ──────────────────────────────────────────────────────────────
+  describe('small tier', () => {
+    const adv = new DownUnderStrategyAdvisor('small');
 
-  tiers.forEach(tier => {
-    const adv = new DownUnderStrategyAdvisor(tier);
+    test('hard 12 vs dealer 7 → hit',   () => expect(adv.getRecommendation(makeHand('7','5'), c('7'))).toBe('hit'));
+    test('hard 16 vs dealer A → stand', () => expect(adv.getRecommendation(makeHand('10','6'), c('A'))).toBe('stand'));
+    test('hard 9 vs dealer T → double', () => expect(adv.getRecommendation(makeHand('5','4'), c('10'))).toBe('double'));
+    test('hard 14 vs dealer 2 → stand', () => expect(adv.getRecommendation(makeHand('9','5'), c('2'))).toBe('stand'));
+    test('hard 14 vs dealer 3 → hit',   () => expect(adv.getRecommendation(makeHand('9','5'), c('3'))).toBe('hit'));
+    test('soft 17 (A+6) vs dealer 2 → hit',  () => expect(adv.getRecommendation(softHand('A','6'), c('2'))).toBe('hit'));
+    test('soft 18 (A+7) vs dealer T → double', () => expect(adv.getRecommendation(softHand('A','7'), c('10'))).toBe('double'));
+    test('soft 19 (A+8) vs dealer T → double', () => expect(adv.getRecommendation(softHand('A','8'), c('10'))).toBe('double'));
+    test('pair of 8s vs dealer 5 → split', () => expect(adv.getRecommendation(makeHand('8','8'), c('5'))).toBe('split'));
+    test('pair of 8s vs dealer 7 → stand', () => expect(adv.getRecommendation(makeHand('8','8'), c('7'))).toBe('stand'));
+    test('pair of As vs dealer K → split', () => expect(adv.getRecommendation(makeHand('A','A'), c('K'))).toBe('split'));
+    test('pair of 9s vs dealer 5 → stand', () => expect(adv.getRecommendation(makeHand('9','9'), c('5'))).toBe('stand'));
+    test('pair of 2s vs dealer 3 → split', () => expect(adv.getRecommendation(makeHand('2','2'), c('3'))).toBe('split'));
+    test('pair of 2s vs dealer 4 → hit',   () => expect(adv.getRecommendation(makeHand('2','2'), c('4'))).toBe('hit'));
+  });
 
-    test(`${tier}: hard 12 vs dealer 7 → stand`, () => {
-      expect(adv.getRecommendation(makeHand('7', '5'), c('7'))).toBe('stand');
-    });
+  // ── Medium tier ─────────────────────────────────────────────────────────────
+  describe('medium tier', () => {
+    const adv = new DownUnderStrategyAdvisor('medium');
 
-    test(`${tier}: hard 16 vs dealer A → stand`, () => {
-      expect(adv.getRecommendation(makeHand('10', '6'), c('A'))).toBe('stand');
-    });
+    test('hard 12 vs dealer 7 → stand', () => expect(adv.getRecommendation(makeHand('7','5'), c('7'))).toBe('stand'));
+    test('hard 12 vs dealer 2 → hit',   () => expect(adv.getRecommendation(makeHand('7','5'), c('2'))).toBe('hit'));
+    test('hard 16 vs dealer A → hit',   () => expect(adv.getRecommendation(makeHand('10','6'), c('A'))).toBe('hit'));
+    test('hard 17 vs dealer A → hit',   () => expect(adv.getRecommendation(makeHand('10','7'), c('A'))).toBe('hit'));
+    test('hard 17 vs dealer T → stand', () => expect(adv.getRecommendation(makeHand('10','7'), c('10'))).toBe('stand'));
+    test('soft 17 (A+6) vs dealer 2 → hit',  () => expect(adv.getRecommendation(softHand('A','6'), c('2'))).toBe('hit'));
+    test('soft 17 (A+6) vs dealer 6 → double', () => expect(adv.getRecommendation(softHand('A','6'), c('6'))).toBe('double'));
+    test('soft 18 (A+7) vs dealer 5 → stand', () => expect(adv.getRecommendation(softHand('A','7'), c('5'))).toBe('stand'));
+    test('soft 20 (A+9) vs dealer 7 → double', () => expect(adv.getRecommendation(softHand('A','9'), c('7'))).toBe('double'));
+    test('pair of 8s vs dealer 5 → split',  () => expect(adv.getRecommendation(makeHand('8','8'), c('5'))).toBe('split'));
+    test('pair of 8s vs dealer 3 → stand',  () => expect(adv.getRecommendation(makeHand('8','8'), c('3'))).toBe('stand'));
+    test('pair of As vs dealer K → split',  () => expect(adv.getRecommendation(makeHand('A','A'), c('K'))).toBe('split'));
+    test('pair of As vs dealer A → hit',    () => expect(adv.getRecommendation(makeHand('A','A'), c('A'))).toBe('hit'));
+    test('pair of 9s vs dealer 2 → stand',  () => expect(adv.getRecommendation(makeHand('9','9'), c('2'))).toBe('stand'));
+    test('pair of 9s vs dealer 5 → split',  () => expect(adv.getRecommendation(makeHand('9','9'), c('5'))).toBe('split'));
+  });
 
-    test(`${tier}: soft 17 (A+6) vs dealer 2 → stand`, () => {
-      const h = new Hand();
-      h.addCard(c('A')); h.addCard(c('6'));
-      expect(adv.getRecommendation(h, c('2'))).toBe('stand');
-    });
+  // ── High tier ───────────────────────────────────────────────────────────────
+  describe('high tier', () => {
+    const adv = new DownUnderStrategyAdvisor('high');
 
-    test(`${tier}: pair of 8s vs dealer 5 → stand`, () => {
-      expect(adv.getRecommendation(makeHand('8', '8'), c('5'))).toBe('stand');
-    });
-
-    test(`${tier}: pair of aces vs dealer K → stand`, () => {
-      expect(adv.getRecommendation(makeHand('A', 'A'), c('K'))).toBe('stand');
-    });
+    test('hard 12 vs dealer 7 → hit',   () => expect(adv.getRecommendation(makeHand('7','5'), c('7'))).toBe('hit'));
+    test('hard 12 vs dealer 3 → stand', () => expect(adv.getRecommendation(makeHand('7','5'), c('3'))).toBe('stand'));
+    test('hard 16 vs dealer A → hit',   () => expect(adv.getRecommendation(makeHand('10','6'), c('A'))).toBe('hit'));
+    test('hard 17 vs dealer 2 → stand', () => expect(adv.getRecommendation(makeHand('10','7'), c('2'))).toBe('stand'));
+    test('hard 17 vs dealer 8 → hit',   () => expect(adv.getRecommendation(makeHand('10','7'), c('8'))).toBe('hit'));
+    test('hard 17 vs dealer A → stand', () => expect(adv.getRecommendation(makeHand('10','7'), c('A'))).toBe('stand'));
+    test('hard 19 vs dealer T → hit',   () => expect(adv.getRecommendation(makeHand('10','9'), c('10'))).toBe('hit'));
+    test('hard 19 vs dealer A → stand', () => expect(adv.getRecommendation(makeHand('10','9'), c('A'))).toBe('stand'));
+    test('soft 17 (A+6) vs dealer 2 → hit',   () => expect(adv.getRecommendation(softHand('A','6'), c('2'))).toBe('hit'));
+    test('soft 17 (A+6) vs dealer 3 → double', () => expect(adv.getRecommendation(softHand('A','6'), c('3'))).toBe('double'));
+    test('soft 18 (A+7) vs dealer 3 → double', () => expect(adv.getRecommendation(softHand('A','7'), c('3'))).toBe('double'));
+    test('soft 19 (A+8) vs dealer T → hit',   () => expect(adv.getRecommendation(softHand('A','8'), c('10'))).toBe('hit'));
+    test('pair of 8s vs dealer 5 → split',    () => expect(adv.getRecommendation(makeHand('8','8'), c('5'))).toBe('split'));
+    test('pair of 8s vs dealer 9 → hit',      () => expect(adv.getRecommendation(makeHand('8','8'), c('9'))).toBe('hit'));
+    test('pair of As vs dealer K → hit',      () => expect(adv.getRecommendation(makeHand('A','A'), c('K'))).toBe('hit'));
+    test('pair of As vs dealer A → split',    () => expect(adv.getRecommendation(makeHand('A','A'), c('A'))).toBe('split'));
+    test('pair of As vs dealer 5 → split',    () => expect(adv.getRecommendation(makeHand('A','A'), c('5'))).toBe('split'));
   });
 });
 
