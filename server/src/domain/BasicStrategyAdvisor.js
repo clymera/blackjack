@@ -1,6 +1,8 @@
 const { IStrategyAdvisor } = require('./IStrategyAdvisor');
 
 const H = 'hit', S = 'stand', D = 'double', P = 'split';
+// DS = "double if allowed, otherwise stand" (distinct from D = "double if allowed, otherwise hit")
+const DS = '_ds';
 
 // Maps dealer up-card rank to column index 0–9
 const DEALER_IDX = {
@@ -18,7 +20,7 @@ const HARD = [
   [H, H, H, H, H, H, H, H, H, H], //  8
   [H, D, D, D, D, H, H, H, H, H], //  9
   [D, D, D, D, D, D, D, D, H, H], // 10
-  [D, D, D, D, D, D, D, D, D, H], // 11
+  [D, D, D, D, D, D, D, D, D, D], // 11  (D vs A: dealer hits soft 17)
   [H, H, S, S, S, H, H, H, H, H], // 12
   [S, S, S, S, S, H, H, H, H, H], // 13
   [S, S, S, S, S, H, H, H, H, H], // 14
@@ -39,8 +41,8 @@ const SOFT = [
   [H, H, D, D, D, H, H, H, H, H], // soft 15  A+4
   [H, H, D, D, D, H, H, H, H, H], // soft 16  A+5
   [H, D, D, D, D, H, H, H, H, H], // soft 17  A+6
-  [S, D, D, D, D, S, S, H, H, H], // soft 18  A+7
-  [S, S, S, S, D, S, S, S, S, S], // soft 19  A+8
+  [DS,DS,DS,DS,DS, S, S, H, H, H], // soft 18  A+7  (DS 2-6; S 7-8; H 9-A)
+  [ S, S, S, S,DS, S, S, S, S, S], // soft 19  A+8  (DS on 6 only)
   [S, S, S, S, S, S, S, S, S, S], // soft 20  A+9
 ];
 
@@ -73,17 +75,22 @@ class BasicStrategyAdvisor extends IStrategyAdvisor {
       }
     }
 
-    // Double down is only valid on the initial 2-card hand; degrade to hit otherwise
+    // Double down is only valid on the initial 2-card hand; degrade to hit/stand otherwise.
+    // D  = double if allowed, otherwise hit
+    // DS = double if allowed, otherwise stand
     const canDouble = cards.length === 2;
+    const resolve = (rec) => {
+      if (rec === D)  return canDouble ? 'double' : H;
+      if (rec === DS) return canDouble ? 'double' : S;
+      return rec;
+    };
 
     if (playerHand.isSoft() && score >= 13 && score <= 20) {
-      const rec = SOFT[score - 13][di];
-      return (!canDouble && rec === D) ? H : rec;
+      return resolve(SOFT[score - 13][di]);
     }
 
     if (score >= 4 && score <= 21) {
-      const rec = HARD[score - 4][di];
-      return (!canDouble && rec === D) ? H : rec;
+      return resolve(HARD[score - 4][di]);
     }
 
     return H;

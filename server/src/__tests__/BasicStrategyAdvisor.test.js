@@ -50,8 +50,8 @@ describe('BasicStrategyAdvisor — hard totals', () => {
     expect(advisor.getRecommendation(hand(['7'], ['4']), up('10'))).toBe('double');
   });
 
-  test('hard 11 vs A: hit', () => {
-    expect(advisor.getRecommendation(hand(['7'], ['4']), up('A'))).toBe('hit');
+  test('hard 11 vs A: double (dealer hits soft 17)', () => {
+    expect(advisor.getRecommendation(hand(['7'], ['4']), up('A'))).toBe('double');
   });
 
   test('hard 12 vs 2: hit', () => {
@@ -121,12 +121,17 @@ describe('BasicStrategyAdvisor — soft totals', () => {
     expect(advisor.getRecommendation(hand(['A'], ['6']), up('7'))).toBe('hit');
   });
 
-  test('soft 18 (A+7) vs 2: stand', () => {
-    expect(advisor.getRecommendation(hand(['A'], ['7']), up('2'))).toBe('stand');
+  // Soft 18 (A+7): DS on 2-6 means double on 2-card hand, stand on 3+ cards
+  test('soft 18 (A+7) vs 2: double on 2-card hand (DS)', () => {
+    expect(advisor.getRecommendation(hand(['A'], ['7']), up('2'))).toBe('double');
   });
 
-  test('soft 18 (A+7) vs 4: double', () => {
+  test('soft 18 (A+7) vs 4: double on 2-card hand (DS)', () => {
     expect(advisor.getRecommendation(hand(['A'], ['7']), up('4'))).toBe('double');
+  });
+
+  test('soft 18 (A+7) vs 6: double on 2-card hand (DS)', () => {
+    expect(advisor.getRecommendation(hand(['A'], ['7']), up('6'))).toBe('double');
   });
 
   test('soft 18 (A+7) vs 7: stand', () => {
@@ -137,8 +142,13 @@ describe('BasicStrategyAdvisor — soft totals', () => {
     expect(advisor.getRecommendation(hand(['A'], ['7']), up('9'))).toBe('hit');
   });
 
-  test('soft 19 (A+8) vs 6: double', () => {
+  // Soft 19 (A+8): DS on 6 only
+  test('soft 19 (A+8) vs 6: double on 2-card hand (DS)', () => {
     expect(advisor.getRecommendation(hand(['A'], ['8']), up('6'))).toBe('double');
+  });
+
+  test('soft 19 (A+8) vs 5: stand', () => {
+    expect(advisor.getRecommendation(hand(['A'], ['8']), up('5'))).toBe('stand');
   });
 
   test('soft 19 (A+8) vs 9: stand', () => {
@@ -185,9 +195,13 @@ describe('BasicStrategyAdvisor — multi-card double degradation', () => {
     expect(advisor.getRecommendation(hand(['7'], ['4']), up('6'))).toBe('double');
   });
 
-  test('hard 11 (3 cards) vs 6: hit (double not available on 3+ cards)', () => {
+  test('hard 11 (3 cards) vs 6: hit (D degrades to hit on 3+ cards)', () => {
     // 4+3+4=11 — same total, but after a hit, double is not valid
     expect(advisor.getRecommendation(hand(['4'], ['3'], ['4']), up('6'))).toBe('hit');
+  });
+
+  test('hard 11 (3 cards) vs A: hit (D degrades to hit on 3+ cards)', () => {
+    expect(advisor.getRecommendation(hand(['4'], ['3'], ['4']), up('A'))).toBe('hit');
   });
 
   test('hard 9 (3 cards) vs 5: hit (would be double on 2 cards)', () => {
@@ -195,9 +209,24 @@ describe('BasicStrategyAdvisor — multi-card double degradation', () => {
     expect(advisor.getRecommendation(hand(['3'], ['3'], ['3']), up('5'))).toBe('hit');
   });
 
-  test('soft 17 (A+2+4, 3 cards) vs 3: hit (would be double on 2 cards)', () => {
+  test('soft 17 (A+2+4, 3 cards) vs 3: hit (D degrades to hit on 3+ cards)', () => {
     // A+2+4 = soft 17 (A as 11: 11+2+4=17) — three cards
     expect(advisor.getRecommendation(hand(['A'], ['2'], ['4']), up('3'))).toBe('hit');
+  });
+
+  // DS ("double if allowed, otherwise stand") degrades to stand on 3+ cards
+  test('soft 18 (A+7, 3 cards) vs 2: stand (DS degrades to stand on 3+ cards)', () => {
+    // A+7+0 — simulate 3-card soft 18 with A+3+4
+    expect(advisor.getRecommendation(hand(['A'], ['3'], ['4']), up('2'))).toBe('stand');
+  });
+
+  test('soft 18 (A+7, 3 cards) vs 6: stand (DS degrades to stand on 3+ cards)', () => {
+    expect(advisor.getRecommendation(hand(['A'], ['3'], ['4']), up('6'))).toBe('stand');
+  });
+
+  test('soft 19 (A+8, 3 cards) vs 6: stand (DS degrades to stand on 3+ cards)', () => {
+    // A+4+4 = soft 19
+    expect(advisor.getRecommendation(hand(['A'], ['4'], ['4']), up('6'))).toBe('stand');
   });
 });
 
