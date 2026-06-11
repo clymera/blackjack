@@ -1,4 +1,4 @@
-export function ActionBar({ isPlayerTurn, canDoubleDown, canAffordDouble, canSplit, onHit, onStand, onDoubleDown, onSplit, onHint, onNewRound, showNewRound }) {
+export function ActionBar({ isPlayerTurn, canDoubleDown, canAffordDouble, canSplit, canAffordSplit, onHit, onStand, onDoubleDown, onSplit, onHint, onNewRound, showNewRound }) {
   return (
     <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1rem', flexWrap: 'wrap' }}>
       {showNewRound ? (
@@ -17,7 +17,13 @@ export function ActionBar({ isPlayerTurn, canDoubleDown, canAffordDouble, canSpl
             </button>
           )}
           {canSplit && (
-            <button onClick={onSplit} disabled={!isPlayerTurn}>Split</button>
+            <button
+              onClick={onSplit}
+              disabled={!isPlayerTurn || !canAffordSplit}
+              title={isPlayerTurn && !canAffordSplit ? 'Insufficient chips to split' : undefined}
+            >
+              Split
+            </button>
           )}
           <button onClick={onHint} disabled={!isPlayerTurn}>Hint</button>
         </>

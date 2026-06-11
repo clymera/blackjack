@@ -51,7 +51,7 @@ describe('ActionBar — double down & split', () => {
   });
 
   test('Split button shown when canSplit=true', () => {
-    render(<ActionBar isPlayerTurn={true} canSplit={true} onHit={() => {}} onStand={() => {}} onHint={() => {}} onSplit={() => {}} />);
+    render(<ActionBar isPlayerTurn={true} canSplit={true} canAffordSplit={true} onHit={() => {}} onStand={() => {}} onHint={() => {}} onSplit={() => {}} />);
     expect(screen.getByRole('button', { name: /split/i })).toBeInTheDocument();
   });
 
@@ -60,22 +60,33 @@ describe('ActionBar — double down & split', () => {
     expect(screen.queryByRole('button', { name: /split/i })).not.toBeInTheDocument();
   });
 
+  test('Split button shown but disabled when canSplit=true and canAffordSplit=false', () => {
+    render(<ActionBar isPlayerTurn={true} canSplit={true} canAffordSplit={false} onHit={() => {}} onStand={() => {}} onHint={() => {}} onSplit={() => {}} />);
+    expect(screen.getByRole('button', { name: /split/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /split/i })).toBeDisabled();
+  });
+
+  test('Split button has tooltip when canSplit=true and canAffordSplit=false', () => {
+    render(<ActionBar isPlayerTurn={true} canSplit={true} canAffordSplit={false} onHit={() => {}} onStand={() => {}} onHint={() => {}} onSplit={() => {}} />);
+    expect(screen.getByRole('button', { name: /split/i })).toHaveAttribute('title', 'Insufficient chips to split');
+  });
+
   test('calls onDoubleDown when Double Down clicked', () => {
     const onDoubleDown = jest.fn();
-    render(<ActionBar isPlayerTurn={true} canDoubleDown={true} onHit={() => {}} onStand={() => {}} onHint={() => {}} onDoubleDown={onDoubleDown} />);
+    render(<ActionBar isPlayerTurn={true} canDoubleDown={true} canAffordDouble={true} onHit={() => {}} onStand={() => {}} onHint={() => {}} onDoubleDown={onDoubleDown} />);
     fireEvent.click(screen.getByRole('button', { name: /double down/i }));
     expect(onDoubleDown).toHaveBeenCalledTimes(1);
   });
 
   test('calls onSplit when Split clicked', () => {
     const onSplit = jest.fn();
-    render(<ActionBar isPlayerTurn={true} canSplit={true} onHit={() => {}} onStand={() => {}} onHint={() => {}} onSplit={onSplit} />);
+    render(<ActionBar isPlayerTurn={true} canSplit={true} canAffordSplit={true} onHit={() => {}} onStand={() => {}} onHint={() => {}} onSplit={onSplit} />);
     fireEvent.click(screen.getByRole('button', { name: /split/i }));
     expect(onSplit).toHaveBeenCalledTimes(1);
   });
 
   test('Double Down and Split buttons disabled when not player turn', () => {
-    render(<ActionBar isPlayerTurn={false} canDoubleDown={true} canSplit={true} onHit={() => {}} onStand={() => {}} onHint={() => {}} onDoubleDown={() => {}} onSplit={() => {}} />);
+    render(<ActionBar isPlayerTurn={false} canDoubleDown={true} canSplit={true} canAffordSplit={true} onHit={() => {}} onStand={() => {}} onHint={() => {}} onDoubleDown={() => {}} onSplit={() => {}} />);
     expect(screen.getByRole('button', { name: /double down/i })).toBeDisabled();
     expect(screen.getByRole('button', { name: /split/i })).toBeDisabled();
   });

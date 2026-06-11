@@ -208,6 +208,9 @@ class WebSocketServer {
     if (!table.canSplit(seat)) {
       return this._tm.sendError(socket, 'Split not available.');
     }
+    if (!table.canAffordSplit(seat)) {
+      return this._tm.sendError(socket, 'Insufficient chips to split.');
+    }
 
     const player = table.getPlayer(seat);
     try {
@@ -400,6 +403,7 @@ class WebSocketServer {
       canDoubleDown: table.canDoubleDown(table.activeSeat),
       canAffordDouble: table.canAffordDouble(table.activeSeat),
       canSplit: table.canSplit(table.activeSeat),
+      canAffordSplit: table.canAffordSplit(table.activeSeat),
       variant: table.variant.name,
       availableVariants: registry.list(),
       players: this._serializePlayers(),

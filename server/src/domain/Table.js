@@ -278,6 +278,12 @@ class Table {
     const cards = hand.getCards();
     if (cards.length !== 2) return false;
     if (cards[0].rank !== cards[1].rank) return false;
+    return true;
+  }
+
+  canAffordSplit(seat) {
+    if (!this.canSplit(seat)) return false;
+    const player = this._seats[seat - 1];
     return player.chipBalance >= player.bets[player._activeHandIdx];
   }
 

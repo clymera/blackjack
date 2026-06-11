@@ -259,6 +259,19 @@ describe('Table — split', () => {
     expect(table.canSplit(1)).toBe(false);
   });
 
+  test('canSplit true but canAffordSplit false when insufficient chips', () => {
+    const shoe = makeStackedShoe([c('K'), c('5'), c('K', 'diamonds'), c('J'), c('2')]);
+    const table = new Table({ shoe, ruleSet: new GameRuleSet() });
+    const p = new Player('Alice');
+    p.chipBalance = 0; // no chips left to match bet
+    p.bets[0] = 50;
+    table.addPlayer(p);
+    table.startRound();
+
+    expect(table.canSplit(1)).toBe(true);
+    expect(table.canAffordSplit(1)).toBe(false);
+  });
+
   test('canSplit false for Q+J (same value 10 but different rank)', () => {
     // Q and J both have getValue()=10 but rank Q !== J — not a valid split
     const shoe = makeStackedShoe([c('Q'), c('5'), c('J'), c('K'), c('2')]);
