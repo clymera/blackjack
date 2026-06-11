@@ -55,7 +55,7 @@ export function useGameState() {
         const gs = msg.payload;
         setGameState(gs);
         setHint(null);
-        if (gs.phase !== 'ENDED') setRoundResult(null);
+        if (gs.phase !== 'ROUND_RESULT' && gs.phase !== 'ENDED') setRoundResult(null);
         // Reset at the start of each new betting phase (client never sees WAITING
         // because the server transitions WAITING→BETTING before broadcasting).
         if (gs.phase === 'BETTING' || gs.phase === 'WAITING') {

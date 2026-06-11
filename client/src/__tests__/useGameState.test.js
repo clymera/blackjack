@@ -117,6 +117,41 @@ describe('useGameState — preRoundBalance snapshot', () => {
   });
 });
 
+describe('useGameState — roundResult preserved when buying chips during ROUND_RESULT', () => {
+  test('roundResult is not cleared by a GAME_STATE(ROUND_RESULT) message (e.g. after BUY_CHIPS)', () => {
+    const { result } = renderHook(() => useGameState());
+    push('JOINED', { seat: 1 });
+    push('GAME_STATE', gameState('PLAYING', 100, 50));
+    push('GAME_STATE', gameState('ROUND_RESULT', 0, 0));
+
+    const roundResultPayload = {
+      outcomes: [{ seat: 1, chipBalance: 0, handResults: [{ outcome: 'lose', bet: 50 }] }],
+    };
+    push('ROUND_RESULT', roundResultPayload);
+    expect(result.current.roundResult).toEqual(roundResultPayload);
+
+    // Player buys chips — server responds with GAME_STATE still in ROUND_RESULT phase
+    push('GAME_STATE', gameState('ROUND_RESULT', 500, 0));
+
+    // Review must still be visible
+    expect(result.current.roundResult).toEqual(roundResultPayload);
+  });
+
+  test('roundResult is cleared when BETTING phase arrives (new round)', () => {
+    const { result } = renderHook(() => useGameState());
+    push('JOINED', { seat: 1 });
+    push('GAME_STATE', gameState('PLAYING', 100, 50));
+    push('GAME_STATE', gameState('ROUND_RESULT', 0, 0));
+    push('ROUND_RESULT', {
+      outcomes: [{ seat: 1, chipBalance: 0, handResults: [{ outcome: 'lose', bet: 50 }] }],
+    });
+    expect(result.current.roundResult).not.toBeNull();
+
+    push('GAME_STATE', gameState('BETTING', 500, 0));
+    expect(result.current.roundResult).toBeNull();
+  });
+});
+
 describe('useGameState — preRoundBalance reconstruction from ROUND_RESULT (dealer BJ bypass)', () => {
   test('reconstructs preRoundBalance from ROUND_RESULT lose when PLAYING was bypassed', () => {
     const { result } = renderHook(() => useGameState());
