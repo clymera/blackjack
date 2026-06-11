@@ -123,9 +123,13 @@ class Table {
       }
     }
 
-    // Dealer peeks when variant.shouldPeek() is true (default: Ace or 10-point upcard).
-    // On blackjack the round ends immediately. Otherwise the variant may reveal
-    // the hole card tier (Down Under only; null for all other variants).
+    // Always reveal hole card tier — variants that don't support it return null (no-op).
+    // Down Under reads the tier from every hole card regardless of the upcard.
+    const holeCard = this._dealer.hand.getCards()[1];
+    if (holeCard) this._holeCardTier = this._variant.getHoleCardTier(holeCard);
+
+    // Peek for blackjack when the variant requires it (default: Ace or 10-value upcard).
+    // On blackjack the round ends immediately; the tier was already set above.
     const dealerUpCard = this._dealer.hand.getCards()[0];
     if (dealerUpCard && this._variant.shouldPeek(dealerUpCard)) {
       if (this._dealer.hand.isBlackjack()) {
@@ -135,8 +139,6 @@ class Table {
         this._returnCards();
         return;
       }
-      const holeCard = this._dealer.hand.getCards()[1];
-      if (holeCard) this._holeCardTier = this._variant.getHoleCardTier(holeCard);
     }
 
     this._phase = TablePhase.PLAYING;

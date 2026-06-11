@@ -316,12 +316,12 @@ describe('Table.holeCardTier — hole card tier reveal', () => {
     expect(table.holeCardTier).toBeNull();
   });
 
-  test('null when dealer upcard is non-peeking rank (e.g. 7)', () => {
-    // P=8+9=17, D=7 (no peek), hole=4
+  test('"small" even when dealer upcard is non-peeking rank (tier always revealed)', () => {
+    // D=7 (no peek for BJ), hole=4 (blue → small). Down Under always reveals tier.
     const shoe = makeShoe([c('8'), c('7'), c('9'), c('4')]);
     const table = makeTable(shoe);
     startWithBet(table);
-    expect(table.holeCardTier).toBeNull();
+    expect(table.holeCardTier).toBe('small');
   });
 
   test('"small" when dealer upcard is 10-value, hole card is blue (2–5)', () => {
@@ -351,20 +351,20 @@ describe('Table.holeCardTier — hole card tier reveal', () => {
     expect(table.holeCardTier).toBe('high');
   });
 
-  test('null when dealer has blackjack (peek short-circuits, tier not set)', () => {
-    // P=8+9=17, D=A (peek), hole=K → dealer BJ
+  test('"high" when dealer has blackjack (tier set before peek short-circuits)', () => {
+    // P=8+9=17, D=A (peek), hole=K (gold → high) → dealer BJ; tier still revealed.
     const shoe = makeShoe([c('8'), c('A'), c('9'), c('K')]);
     const table = makeTable(shoe);
     startWithBet(table);
     expect(table.phase).toBe('ROUND_RESULT');
-    expect(table.holeCardTier).toBeNull();
+    expect(table.holeCardTier).toBe('high');
   });
 
-  test('holeCardTier resets to null between rounds', () => {
+  test('holeCardTier resets to null on newRound() and is set fresh each round', () => {
     const shoe = makeShoe([
-      // Round 1: P=8+9=17, D=K(peek), hole=3(small) → player stands, dealer plays
+      // Round 1: P=8+9=17, D=K(peek), hole=3(blue → small) → player stands, dealer plays
       c('8'), c('K'), c('9'), c('3'), c('5'),
-      // Round 2: P=2+3=5, D=7(no peek), hole=4 → no tier
+      // Round 2: P=2+3=5, D=7(no peek), hole=4(blue → small) → tier still set
       c('2'), c('7'), c('3'), c('4'),
     ]);
     const table = makeTable(shoe);
@@ -374,11 +374,12 @@ describe('Table.holeCardTier — hole card tier reveal', () => {
     table.playerStand(seat);
     expect(table.phase).toBe('ROUND_RESULT');
     table.newRound();
+    expect(table.holeCardTier).toBeNull(); // cleared on newRound()
     // Re-add player and start betting for round 2
     table.startBetting();
     betting.placeBet(player, 50);
     table.startRound();
-    expect(table.holeCardTier).toBeNull();
+    expect(table.holeCardTier).toBe('small'); // hole=4, blue → small
   });
 });
 
