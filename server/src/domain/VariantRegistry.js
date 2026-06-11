@@ -1,11 +1,13 @@
 const { StandardVariant } = require('./StandardVariant');
 const { DoubleDownMadnessVariant } = require('./DoubleDownMadnessVariant');
+const { DownUnderVariant } = require('./DownUnderVariant');
 
 class VariantRegistry {
   constructor() {
     this._variants = new Map([
       ['standard',            new StandardVariant()],
       ['double-down-madness', new DoubleDownMadnessVariant()],
+      ['down-under',          new DownUnderVariant()],
     ]);
   }
 

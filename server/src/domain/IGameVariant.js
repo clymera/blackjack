@@ -38,6 +38,20 @@ class IGameVariant {
     return playerScore > dealerScore ? 'win' : playerScore < dealerScore ? 'lose' : 'push';
   }
 
+  // Return true if the dealer should peek for blackjack with this upcard.
+  // Default: US hole-card rule — peek on Ace or any 10-point card.
+  shouldPeek(dealerUpCard) {
+    return dealerUpCard.getValue() === 10 || dealerUpCard.rank === 'A';
+  }
+
+  // Return the hole card's tier label ("small"|"medium"|"high") or null if this
+  // variant does not reveal the hole card tier (default: never reveal).
+  getHoleCardTier(_holeCard) { return null; }
+
+  // Return true if a split hand should automatically stand after receiving its
+  // second card (e.g. split aces in Down Under Blackjack). Default: never.
+  autoStandAfterSplitCard(_hand) { return false; }
+
   // Return any extra actions available to the player beyond hit/stand/double/split.
   getSpecialActions(_hand, _gameState) { return []; }
 
@@ -45,7 +59,8 @@ class IGameVariant {
   applySpecialAction(_action, _table, _seat) {}
 
   // Return a custom IStrategyAdvisor for this variant, or null to use the default.
-  getAdvisor() { return null; }
+  // holeCardTier is passed by Down Under; other variants ignore it.
+  getAdvisor(_holeCardTier) { return null; }
 }
 
 module.exports = { IGameVariant };
