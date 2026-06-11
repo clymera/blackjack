@@ -1,6 +1,7 @@
 const VARIANT_LABELS = {
   'standard': 'Standard',
   'double-down-madness': 'Double Down Madness',
+  'down-under': 'Down Under',
 };
 
 const DDM_RULES = [
@@ -13,9 +14,20 @@ const DDM_RULES = [
   'Dealer blackjack beats all (no player BJ push)',
 ].join('\n');
 
+const DOWN_UNDER_RULES = [
+  'Electronic reader reveals hole card tier (small/medium/high)',
+  'Dealer peeks on Ace or 10-value upcard',
+  'Re-split any pair except aces (up to 4 hands)',
+  'Split aces: one card each, no re-splitting',
+  'Double on any two-card hand including after split',
+  'Dealer 22 → all standing hands push (player blackjack wins)',
+  'Blackjack pays 3:2',
+].join('\n');
+
 const RULE_SUMMARIES = {
   'standard': 'Standard 6-deck blackjack\nDealer stands on soft 17\nDouble on 9–11\nBlackjack pays 3:2',
   'double-down-madness': DDM_RULES,
+  'down-under': DOWN_UNDER_RULES,
 };
 
 export function VariantBadge({ variant }) {
