@@ -23,6 +23,7 @@ class Table {
     this._dealer = new Dealer(this._ruleSet);
     this._phase = TablePhase.WAITING;
     this._activeSeat = null;
+    this._holeCardTier = null; // "small"|"medium"|"high"|null — set after peek, no BJ
     this._actionLogs = {};  // seat → [{action, playerCards, dealerUpCard}]
     this._outcomes = {};    // seat → outcome[] (one per hand)
   }
@@ -84,6 +85,7 @@ class Table {
     if (activeSeats.length === 0) throw new Error('No active players — all are sitting out');
 
     this._dealer.reset();
+    this._holeCardTier = null;
     this._actionLogs = {};
     this._outcomes = {};
 
@@ -121,15 +123,22 @@ class Table {
       }
     }
 
-    // US hole-card rule: dealer peeks when up card is 10-value or Ace.
-    // If dealer has blackjack the round ends immediately — players do not act.
+    // Always reveal hole card tier — variants that don't support it return null (no-op).
+    // Down Under reads the tier from every hole card regardless of the upcard.
+    const holeCard = this._dealer.hand.getCards()[1];
+    if (holeCard) this._holeCardTier = this._variant.getHoleCardTier(holeCard);
+
+    // Peek for blackjack when the variant requires it (default: Ace or 10-value upcard).
+    // On blackjack the round ends immediately; the tier was already set above.
     const dealerUpCard = this._dealer.hand.getCards()[0];
-    if (dealerUpCard && this._dealerShouldPeek(dealerUpCard) && this._dealer.hand.isBlackjack()) {
-      this._activeSeat = null;
-      this._phase = TablePhase.ROUND_RESULT;
-      this._computeOutcomes();
-      this._returnCards();
-      return;
+    if (dealerUpCard && this._variant.shouldPeek(dealerUpCard)) {
+      if (this._dealer.hand.isBlackjack()) {
+        this._activeSeat = null;
+        this._phase = TablePhase.ROUND_RESULT;
+        this._computeOutcomes();
+        this._returnCards();
+        return;
+      }
     }
 
     this._phase = TablePhase.PLAYING;
@@ -211,13 +220,20 @@ class Table {
     // Deal second card to the active hand only. Subsequent hands receive their
     // second card when play advances to them — standard casino procedure.
     player.hands[handIdx].addCard(this._shoe.deal());
-    // _activeHandIdx stays at handIdx — play current hand first
+    // Some variants (e.g. Down Under split aces) require immediate auto-stand
+    // after receiving one card. Advance past this hand if so.
+    if (this._variant.autoStandAfterSplitCard(player.hands[handIdx])) {
+      player.handStatuses[handIdx] = PlayerStatus.STANDING;
+      this._advanceHand();
+    }
+    // _activeHandIdx stays at handIdx — play current hand first (unless advanced above)
   }
 
   newRound() {
     if (this._phase !== TablePhase.ROUND_RESULT) throw new Error('Round not finished');
     this._phase = TablePhase.WAITING;
     this._activeSeat = null;
+    this._holeCardTier = null;
     this._outcomes = {};
     this._actionLogs = {};
     for (const seat of this.getOccupiedSeats()) {
@@ -229,6 +245,7 @@ class Table {
   resetToWaiting() {
     this._phase = TablePhase.WAITING;
     this._activeSeat = null;
+    this._holeCardTier = null;
     this._outcomes = {};
     this._actionLogs = {};
   }
@@ -281,6 +298,7 @@ class Table {
   get dealer() { return this._dealer; }
   get maxSeats() { return this._maxSeats; }
   get variant() { return this._variant; }
+  get holeCardTier() { return this._holeCardTier; }
 
   // Swap the active variant. Only allowed when table is WAITING with no seated players.
   setVariant(variant) {
@@ -307,10 +325,6 @@ class Table {
   }
 
   // ── internal helpers ─────────────────────────────────────────────────────────
-
-  _dealerShouldPeek(upCard) {
-    return upCard.getValue() === 10 || upCard.rank === 'A';
-  }
 
   _assertTurn(seat) {
     if (this._phase !== TablePhase.PLAYING) throw new Error('Not in playing phase');
@@ -344,6 +358,12 @@ class Table {
       // Deal the deferred second card if this hand only has one card (split hand)
       if (player.hands[nextHandIdx].getCards().length === 1) {
         player.hands[nextHandIdx].addCard(this._shoe.deal());
+        // Auto-stand if variant requires it (e.g. split aces in Down Under).
+        if (this._variant.autoStandAfterSplitCard(player.hands[nextHandIdx])) {
+          player.handStatuses[nextHandIdx] = PlayerStatus.STANDING;
+          this._advanceHand();
+          return;
+        }
       }
     } else {
       this._advanceTurn();
