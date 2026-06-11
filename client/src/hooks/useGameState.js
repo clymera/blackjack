@@ -19,6 +19,10 @@ export function useGameState() {
   const reshuffleTimer = useRef(null);
   const localSeatRef = useRef(null);
   const prevPhaseRef = useRef(null);
+  // Tracks whether preRoundBalance was captured via the PLAYING transition for
+  // the current round. False means the round bypassed PLAYING (e.g., dealer BJ
+  // in DDM), so we reconstruct it from the ROUND_RESULT handResults instead.
+  const preRoundSetRef = useRef(false);
 
   const fetchTableInfo = useCallback(async () => {
     try {
@@ -52,6 +56,12 @@ export function useGameState() {
         setGameState(gs);
         setHint(null);
         if (gs.phase !== 'ENDED') setRoundResult(null);
+        // Reset at the start of each new betting phase (client never sees WAITING
+        // because the server transitions WAITING→BETTING before broadcasting).
+        if (gs.phase === 'BETTING' || gs.phase === 'WAITING') {
+          setPreRoundBalance(null);
+          preRoundSetRef.current = false;
+        }
         // Capture preRoundBalance only on the transition INTO PLAYING.
         // Re-capturing on every update during the round is wrong: after a
         // split, chipBalance drops by the split-bet but currentBet still
@@ -59,16 +69,34 @@ export function useGameState() {
         // wagered and inflate the displayed net gain.
         if (gs.phase === 'PLAYING' && prevPhaseRef.current !== 'PLAYING') {
           const me = gs.players?.find(p => p.seat === localSeatRef.current);
-          if (me) setPreRoundBalance(me.chipBalance + me.currentBet);
+          if (me) {
+            setPreRoundBalance(me.chipBalance + me.currentBet);
+            preRoundSetRef.current = true;
+          }
         }
         prevPhaseRef.current = gs.phase;
-        if (gs.phase === 'WAITING') setPreRoundBalance(null);
         break;
       }
-      case 'ROUND_RESULT':
+      case 'ROUND_RESULT': {
         setRoundResult(msg.payload);
         setHint(null);
+        // If the round bypassed PLAYING (dealer BJ with no player actions),
+        // preRoundBalance was never set for this round. Reconstruct it from
+        // the settled hand data so the displayed net change is correct.
+        if (!preRoundSetRef.current) {
+          const meOutcome = msg.payload.outcomes?.find(o => o.seat === localSeatRef.current);
+          if (meOutcome?.handResults?.length) {
+            const netGain = meOutcome.handResults.reduce((total, h) => {
+              if (h.outcome === 'win')       return total + h.bet;
+              if (h.outcome === 'blackjack') return total + Math.floor(h.bet * 1.5);
+              if (h.outcome === 'lose')      return total - h.bet;
+              return total; // push
+            }, 0);
+            setPreRoundBalance(meOutcome.chipBalance - netGain);
+          }
+        }
         break;
+      }
       case 'HINT_RESPONSE':
         setHint(msg.payload);
         break;

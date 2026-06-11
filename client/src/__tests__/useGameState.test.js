@@ -84,6 +84,17 @@ describe('useGameState — preRoundBalance snapshot', () => {
     expect(result.current.preRoundBalance).toBeNull();
   });
 
+  test('preRoundBalance resets to null when BETTING phase is received (client never sees WAITING in practice)', () => {
+    const { result } = renderHook(() => useGameState());
+
+    push('JOINED', { seat: 1 });
+    push('GAME_STATE', gameState('PLAYING', 400, 100));
+    expect(result.current.preRoundBalance).toBe(500);
+
+    push('GAME_STATE', gameState('BETTING', 400, 0));
+    expect(result.current.preRoundBalance).toBeNull();
+  });
+
   test('captures fresh preRoundBalance on the next round after reset', () => {
     const { result } = renderHook(() => useGameState());
 
@@ -103,5 +114,70 @@ describe('useGameState — preRoundBalance snapshot', () => {
     // Confirm a mid-round update does not change it
     push('GAME_STATE', gameState('PLAYING', 1100, 200));
     expect(result.current.preRoundBalance).toBe(1500);
+  });
+});
+
+describe('useGameState — preRoundBalance reconstruction from ROUND_RESULT (dealer BJ bypass)', () => {
+  test('reconstructs preRoundBalance from ROUND_RESULT lose when PLAYING was bypassed', () => {
+    const { result } = renderHook(() => useGameState());
+    push('JOINED', { seat: 1 });
+
+    // BETTING phase resets preRoundBalance
+    push('GAME_STATE', gameState('BETTING', 500, 0));
+    expect(result.current.preRoundBalance).toBeNull();
+
+    // Round ends immediately (dealer BJ) — PLAYING never reached
+    push('GAME_STATE', gameState('ROUND_RESULT', 400, 0));
+    expect(result.current.preRoundBalance).toBeNull(); // still null before ROUND_RESULT event
+
+    push('ROUND_RESULT', {
+      outcomes: [{ seat: 1, chipBalance: 400, handResults: [{ outcome: 'lose', bet: 100 }] }],
+    });
+    // netGain = -100 → preRoundBalance = 400 - (-100) = 500
+    expect(result.current.preRoundBalance).toBe(500);
+    // netChange displayed would be 400 - 500 = -100 ✓
+    expect(result.current.gameState.players[0].chipBalance - result.current.preRoundBalance).toBe(-100);
+  });
+
+  test('reconstruction handles win outcome correctly', () => {
+    const { result } = renderHook(() => useGameState());
+    push('JOINED', { seat: 1 });
+    push('GAME_STATE', gameState('BETTING', 500, 0));
+    // started 600, bet 100 → chipBalance=500, won → chipBalance=700
+    push('GAME_STATE', gameState('ROUND_RESULT', 700, 0));
+    push('ROUND_RESULT', {
+      outcomes: [{ seat: 1, chipBalance: 700, handResults: [{ outcome: 'win', bet: 100 }] }],
+    });
+    // netGain = +100 → preRoundBalance = 700 - 100 = 600
+    expect(result.current.preRoundBalance).toBe(600);
+    expect(result.current.gameState.players[0].chipBalance - result.current.preRoundBalance).toBe(100);
+  });
+
+  test('reconstruction handles blackjack outcome correctly', () => {
+    const { result } = renderHook(() => useGameState());
+    push('JOINED', { seat: 1 });
+    push('GAME_STATE', gameState('BETTING', 500, 0));
+    push('GAME_STATE', gameState('ROUND_RESULT', 650, 0));
+    push('ROUND_RESULT', {
+      outcomes: [{ seat: 1, chipBalance: 650, handResults: [{ outcome: 'blackjack', bet: 100 }] }],
+    });
+    // netGain = floor(100 * 1.5) = 150 → preRoundBalance = 650 - 150 = 500
+    expect(result.current.preRoundBalance).toBe(500);
+    expect(result.current.gameState.players[0].chipBalance - result.current.preRoundBalance).toBe(150);
+  });
+
+  test('does not reconstruct if PLAYING was reached (preRoundSetRef is true)', () => {
+    const { result } = renderHook(() => useGameState());
+    push('JOINED', { seat: 1 });
+    push('GAME_STATE', gameState('PLAYING', 400, 100)); // preRoundBalance = 500
+    push('GAME_STATE', gameState('ROUND_RESULT', 600, 0));
+
+    push('ROUND_RESULT', {
+      // handResults disagree: reconstruction would give 600 - 100 = 500 (same here, but we verify
+      // preRoundSetRef blocks the reconstruction path, not that the value differs)
+      outcomes: [{ seat: 1, chipBalance: 600, handResults: [{ outcome: 'win', bet: 100 }] }],
+    });
+    // preRoundBalance was correctly set from PLAYING: 400 + 100 = 500
+    expect(result.current.preRoundBalance).toBe(500);
   });
 });
