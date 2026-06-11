@@ -239,3 +239,43 @@ describe('BasicStrategyAdvisor — consistency', () => {
     expect(r1).toBe(r2);
   });
 });
+
+describe('BasicStrategyAdvisor — getActionLabel (D vs DS tip text)', () => {
+  test('D entry returns "Double (or Hit)"', () => {
+    // Hard 11 vs 6 is D in the table
+    expect(advisor.getActionLabel(hand(['7'], ['4']), up('6'))).toBe('Double (or Hit)');
+  });
+
+  test('DS entry returns "Double (or Stand)"', () => {
+    // Soft 18 vs 2 is DS
+    expect(advisor.getActionLabel(hand(['A'], ['7']), up('2'))).toBe('Double (or Stand)');
+    // Soft 18 vs 6 is DS
+    expect(advisor.getActionLabel(hand(['A'], ['7']), up('6'))).toBe('Double (or Stand)');
+    // Soft 19 vs 6 is DS
+    expect(advisor.getActionLabel(hand(['A'], ['8']), up('6'))).toBe('Double (or Stand)');
+  });
+
+  test('Stand entry returns "Stand"', () => {
+    expect(advisor.getActionLabel(hand(['A'], ['7']), up('7'))).toBe('Stand');
+    expect(advisor.getActionLabel(hand(['K'], ['10']), up('5'))).toBe('Stand');
+  });
+
+  test('Hit entry returns "Hit"', () => {
+    expect(advisor.getActionLabel(hand(['A'], ['7']), up('9'))).toBe('Hit');
+    expect(advisor.getActionLabel(hand(['5'], ['3']), up('7'))).toBe('Hit');
+  });
+
+  test('Split entry returns "Split"', () => {
+    expect(advisor.getActionLabel(hand(['A'], ['A', 'diamonds']), up('5'))).toBe('Split');
+    expect(advisor.getActionLabel(hand(['8'], ['8', 'diamonds']), up('A'))).toBe('Split');
+  });
+
+  test('label is independent of card count for D — still "Double (or Hit)" on 3-card hand', () => {
+    // getActionLabel reflects the table entry, not the canDouble fallback
+    expect(advisor.getActionLabel(hand(['4'], ['3'], ['4']), up('6'))).toBe('Double (or Hit)');
+  });
+
+  test('label is independent of card count for DS — still "Double (or Stand)" on 3-card hand', () => {
+    expect(advisor.getActionLabel(hand(['A'], ['3'], ['4']), up('2'))).toBe('Double (or Stand)');
+  });
+});

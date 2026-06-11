@@ -61,8 +61,18 @@ const PAIRS = {
   11: [P, P, P, P, P, P, P, P, P, P], // Aces — always split
 };
 
+// Raw label text for each table entry, used by getActionLabel().
+const RAW_LABELS = {
+  [H]:  'Hit',
+  [S]:  'Stand',
+  [D]:  'Double (or Hit)',
+  [DS]: 'Double (or Stand)',
+  [P]:  'Split',
+};
+
 class BasicStrategyAdvisor extends IStrategyAdvisor {
-  getRecommendation(playerHand, dealerUpCard) {
+  // Returns the raw table entry (H, S, D, DS, or P) before fallback resolution.
+  _rawLookup(playerHand, dealerUpCard) {
     const di = DEALER_IDX[dealerUpCard.rank];
     const cards = playerHand.getCards();
     const score = playerHand.getScore();
@@ -70,30 +80,28 @@ class BasicStrategyAdvisor extends IStrategyAdvisor {
     if (cards.length === 2) {
       const v0 = cards[0].getValue();
       const v1 = cards[1].getValue();
-      if (v0 === v1 && PAIRS[v0] !== undefined) {
-        return PAIRS[v0][di];
-      }
+      if (v0 === v1 && PAIRS[v0] !== undefined) return PAIRS[v0][di];
     }
 
+    if (playerHand.isSoft() && score >= 13 && score <= 20) return SOFT[score - 13][di];
+    if (score >= 4 && score <= 21) return HARD[score - 4][di];
+    return H;
+  }
+
+  getRecommendation(playerHand, dealerUpCard) {
+    const raw = this._rawLookup(playerHand, dealerUpCard);
     // Double down is only valid on the initial 2-card hand; degrade to hit/stand otherwise.
     // D  = double if allowed, otherwise hit
     // DS = double if allowed, otherwise stand
-    const canDouble = cards.length === 2;
-    const resolve = (rec) => {
-      if (rec === D)  return canDouble ? 'double' : H;
-      if (rec === DS) return canDouble ? 'double' : S;
-      return rec;
-    };
+    const canDouble = playerHand.getCards().length === 2;
+    if (raw === D)  return canDouble ? 'double' : H;
+    if (raw === DS) return canDouble ? 'double' : S;
+    return raw;
+  }
 
-    if (playerHand.isSoft() && score >= 13 && score <= 20) {
-      return resolve(SOFT[score - 13][di]);
-    }
-
-    if (score >= 4 && score <= 21) {
-      return resolve(HARD[score - 4][di]);
-    }
-
-    return H;
+  // Returns a human-readable label that exposes the D vs DS fallback distinction.
+  getActionLabel(playerHand, dealerUpCard) {
+    return RAW_LABELS[this._rawLookup(playerHand, dealerUpCard)] ?? 'Hit';
   }
 }
 

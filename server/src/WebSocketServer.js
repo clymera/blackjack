@@ -324,7 +324,7 @@ class WebSocketServer {
 
     const advisor = this._tm.table.variant.getAdvisor() || this._advisor;
     const action = advisor.getRecommendation(player.hand, dealerUpCard);
-    const reasoning = this._buildReasoning(player.hand, dealerUpCard, action);
+    const reasoning = this._buildReasoning(player.hand, dealerUpCard, advisor);
     this._tm.send(socket, 'HINT_RESPONSE', { action, reasoning });
   }
 
@@ -501,7 +501,7 @@ class WebSocketServer {
     };
   }
 
-  _buildReasoning(playerHand, dealerUpCard, action) {
+  _buildReasoning(playerHand, dealerUpCard, advisor) {
     const score = playerHand.getScore();
     const soft = playerHand.isSoft();
     const cards = playerHand.getCards();
@@ -509,8 +509,8 @@ class WebSocketServer {
     const handDesc = isPair
       ? `pair of ${cards[0].rank}s`
       : `${soft ? 'soft' : 'hard'} ${score}`;
-    const labels = { hit: 'Hit', stand: 'Stand', double: 'Double', split: 'Split' };
-    return `${labels[action]} — ${handDesc} vs dealer ${dealerUpCard.rank}`;
+    const label = advisor.getActionLabel(playerHand, dealerUpCard);
+    return `${label} — ${handDesc} vs dealer ${dealerUpCard.rank}`;
   }
 }
 
