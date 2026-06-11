@@ -72,6 +72,23 @@ describe('BettingPanel', () => {
     render(<BettingPanel gameState={makeState(500)} localSeat={1} onBuyChips={() => {}} onPlaceBet={() => {}} />);
     expect(screen.queryByRole('button', { name: /sit out/i })).not.toBeInTheDocument();
   });
+
+  test('shows Leave Table button when onLeave prop is provided', () => {
+    render(<BettingPanel gameState={makeState(500)} localSeat={1} onBuyChips={() => {}} onPlaceBet={() => {}} onLeave={() => {}} />);
+    expect(screen.getByRole('button', { name: /leave table/i })).toBeInTheDocument();
+  });
+
+  test('calls onLeave when Leave Table button is clicked', () => {
+    const onLeave = jest.fn();
+    render(<BettingPanel gameState={makeState(500)} localSeat={1} onBuyChips={() => {}} onPlaceBet={() => {}} onLeave={onLeave} />);
+    fireEvent.click(screen.getByRole('button', { name: /leave table/i }));
+    expect(onLeave).toHaveBeenCalled();
+  });
+
+  test('does not show Leave Table button when onLeave prop is absent', () => {
+    render(<BettingPanel gameState={makeState(500)} localSeat={1} onBuyChips={() => {}} onPlaceBet={() => {}} />);
+    expect(screen.queryByRole('button', { name: /leave table/i })).not.toBeInTheDocument();
+  });
 });
 
 describe('BettingPanel — waiting state', () => {

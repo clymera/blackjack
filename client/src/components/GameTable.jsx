@@ -137,6 +137,7 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
             onBuyChips={onBuyChips}
             onPlaceBet={onPlaceBet}
             onSitOut={onSitOut}
+            onLeave={onLeave}
           />
         </div>
         <Leaderboard

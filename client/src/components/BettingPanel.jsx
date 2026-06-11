@@ -3,7 +3,7 @@ import { useState } from 'react';
 const BUY_AMOUNTS = [100, 500, 1000];
 const BET_INCREMENTS = [10, 25, 50, 100];
 
-export function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet, onSitOut }) {
+export function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet, onSitOut, onLeave }) {
   const [betAmount, setBetAmount] = useState(0);
   const me = gameState?.players?.find(p => p.seat === localSeat) ?? gameState?.players?.[0];
   const balance = me?.chipBalance ?? 0;
@@ -95,22 +95,40 @@ export function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet, onS
         Place Bet
       </button>
 
-      {onSitOut && (
-        <div style={{ marginTop: '1.5rem' }}>
-          <button
-            onClick={onSitOut}
-            style={{
-              background: 'transparent',
-              border: '1px solid #555',
-              color: '#888',
-              padding: '0.4rem 1.2rem',
-              borderRadius: '4px',
-              cursor: 'pointer',
-              fontSize: '0.85rem',
-            }}
-          >
-            Sit Out This Hand
-          </button>
+      {(onSitOut || onLeave) && (
+        <div style={{ marginTop: '1.5rem', display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
+          {onSitOut && (
+            <button
+              onClick={onSitOut}
+              style={{
+                background: 'transparent',
+                border: '1px solid #555',
+                color: '#888',
+                padding: '0.4rem 1.2rem',
+                borderRadius: '4px',
+                cursor: 'pointer',
+                fontSize: '0.85rem',
+              }}
+            >
+              Sit Out This Hand
+            </button>
+          )}
+          {onLeave && (
+            <button
+              onClick={onLeave}
+              style={{
+                background: 'transparent',
+                border: '1px solid #555',
+                color: '#888',
+                padding: '0.4rem 1.2rem',
+                borderRadius: '4px',
+                cursor: 'pointer',
+                fontSize: '0.85rem',
+              }}
+            >
+              Leave Table
+            </button>
+          )}
         </div>
       )}
     </div>
