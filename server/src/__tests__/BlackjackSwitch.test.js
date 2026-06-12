@@ -393,6 +393,61 @@ describe('BlackjackSwitchStrategyAdvisor.getSwitchRecommendation', () => {
   });
 });
 
+// ── Table.getSwitchLog ───────────────────────────────────────────────────────
+
+describe('Table.getSwitchLog', () => {
+  function setup(hand0cards, hand1cards, dealerCards) {
+    const allCards = [
+      hand0cards[0], hand1cards[0], dealerCards[0],
+      hand0cards[1], hand1cards[1], dealerCards[1],
+    ];
+    const table = makeTable(allCards);
+    const { seat } = addPlayer(table, 'Alice', 500);
+    dealOut(table, seat);
+    return { table, seat };
+  }
+
+  it('returns null before any switch decision', () => {
+    const { table, seat } = setup([card('A'), card('5')], [card('K'), card('3')], [card('7'), card('2')]);
+    expect(table.getSwitchLog(seat)).toBeNull();
+  });
+
+  it('logs action=switch with original hand cards before swap', () => {
+    // hand0: [A,5]=soft16, hand1: [K,3]=13
+    const { table, seat } = setup([card('A'), card('5')], [card('K'), card('3')], [card('7'), card('2')]);
+    table.playerSwitch(seat);
+    const log = table.getSwitchLog(seat);
+    expect(log.action).toBe('switch');
+    // Original hand0 cards: A, 5
+    expect(log.hand0Cards[0].rank).toBe('A');
+    expect(log.hand0Cards[1].rank).toBe('5');
+    // Original hand1 cards: K, 3
+    expect(log.hand1Cards[0].rank).toBe('K');
+    expect(log.hand1Cards[1].rank).toBe('3');
+    expect(log.dealerUpCard.rank).toBe('7');
+  });
+
+  it('logs action=keep with original hand cards', () => {
+    const { table, seat } = setup([card('9'), card('8')], [card('K'), card('6')], [card('5'), card('2')]);
+    table.playerKeepCards(seat);
+    const log = table.getSwitchLog(seat);
+    expect(log.action).toBe('keep');
+    expect(log.hand0Cards[0].rank).toBe('9');
+    expect(log.hand1Cards[0].rank).toBe('K');
+    expect(log.dealerUpCard.rank).toBe('5');
+  });
+
+  it('switch log is cleared on newRound', () => {
+    const { table, seat } = setup([card('9'), card('8')], [card('K'), card('6')], [card('5'), card('2')]);
+    table.playerKeepCards(seat);
+    table.playerStand(seat);
+    table.playerStand(seat);
+    expect(table.phase).toBe(TablePhase.ROUND_RESULT);
+    table.newRound();
+    expect(table.getSwitchLog(seat)).toBeNull();
+  });
+});
+
 // ── BettingService.placeSwitchSecondBet ──────────────────────────────────────
 
 describe('BettingService.placeSwitchSecondBet', () => {

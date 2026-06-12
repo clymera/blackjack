@@ -533,6 +533,19 @@ class WebSocketServer {
           freeBetAmount: player.freeBetAmounts ? (player.freeBetAmounts[i] || 0) : 0,
         }));
 
+        // Switch decision recap (Blackjack Switch only)
+        let switchAction = null;
+        const switchLog = table.getSwitchLog(seat);
+        if (switchLog && typeof advisor.getSwitchRecommendation === 'function' && switchLog.dealerUpCard) {
+          const h0 = new Hand();
+          switchLog.hand0Cards.forEach(c => h0.addCard(new Card(c.suit, c.rank)));
+          const h1 = new Hand();
+          switchLog.hand1Cards.forEach(c => h1.addCard(new Card(c.suit, c.rank)));
+          const dealerCard = new Card(switchLog.dealerUpCard.suit, switchLog.dealerUpCard.rank);
+          const { action: recommendation, reasoning } = advisor.getSwitchRecommendation(h0, h1, dealerCard);
+          switchAction = { action: switchLog.action, recommendation, reasoning };
+        }
+
         return {
           seat,
           name: player.name,
@@ -541,6 +554,7 @@ class WebSocketServer {
           playerScore: player.hands[0].getScore(),
           playerHand: player.hands[0].getCards().map(c => ({ suit: c.suit, rank: c.rank })),
           actionLog,
+          switchAction,
           chipBalance: player.chipBalance,
           handResults,
         };

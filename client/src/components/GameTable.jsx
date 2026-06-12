@@ -110,7 +110,7 @@ export function ResultBanner({ myResult, dealerScore, playerName, preRoundBalanc
           )}
         </>
       )}
-      <FeedbackPanel actionLog={myResult.actionLog} />
+      <FeedbackPanel actionLog={myResult.actionLog} switchAction={myResult.switchAction} />
     </div>
   );
 }

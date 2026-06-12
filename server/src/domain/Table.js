@@ -29,6 +29,7 @@ class Table {
     this._outcomes = {};    // seat → outcome[] (one per hand)
     this._switchDecided = {};  // seat → true when player decided switch/keep (Blackjack Switch)
     this._switchHappened = {}; // seat → boolean: true if player switched cards
+    this._switchLog = {};   // seat → {action, hand0Cards, hand1Cards, dealerUpCard}
   }
 
   // ── seat management ─────────────────────────────────────────────────────────
@@ -93,6 +94,7 @@ class Table {
     this._outcomes = {};
     this._switchDecided = {};
     this._switchHappened = {};
+    this._switchLog = {};
 
     const handCount = this._variant.getInitialHandCount();
     for (const seat of this.getOccupiedSeats()) {
@@ -274,6 +276,13 @@ class Table {
 
     const h0 = player.hands[0].getCards();
     const h1 = player.hands[1].getCards();
+    const dealerCards = this._dealer.hand.getCards();
+    this._switchLog[seat] = {
+      action: 'switch',
+      hand0Cards: h0.map(c => ({ suit: c.suit, rank: c.rank })),
+      hand1Cards: h1.map(c => ({ suit: c.suit, rank: c.rank })),
+      dealerUpCard: dealerCards[0] ? { suit: dealerCards[0].suit, rank: dealerCards[0].rank } : null,
+    };
     const newHand0 = new Hand();
     newHand0.addCard(h0[0]);
     newHand0.addCard(h1[1]);
@@ -300,6 +309,16 @@ class Table {
     if (!player) throw new Error('No player at seat');
     if (this._switchDecided[seat] === true) throw new Error('Already decided');
 
+    const h0 = player.hands[0].getCards();
+    const h1 = player.hands[1].getCards();
+    const dealerCards = this._dealer.hand.getCards();
+    this._switchLog[seat] = {
+      action: 'keep',
+      hand0Cards: h0.map(c => ({ suit: c.suit, rank: c.rank })),
+      hand1Cards: h1.map(c => ({ suit: c.suit, rank: c.rank })),
+      dealerUpCard: dealerCards[0] ? { suit: dealerCards[0].suit, rank: dealerCards[0].rank } : null,
+    };
+
     this._switchHappened[seat] = false;
     this._switchDecided[seat] = true;
     this._checkAllSwitchDecided();
@@ -307,6 +326,10 @@ class Table {
 
   getSwitchDecisions() {
     return { ...this._switchDecided };
+  }
+
+  getSwitchLog(seat) {
+    return this._switchLog[seat] ?? null;
   }
 
   newRound() {
@@ -318,6 +341,7 @@ class Table {
     this._actionLogs = {};
     this._switchDecided = {};
     this._switchHappened = {};
+    this._switchLog = {};
     for (const seat of this.getOccupiedSeats()) {
       this._seats[seat - 1].sittingOut = false;
     }
@@ -332,6 +356,7 @@ class Table {
     this._actionLogs = {};
     this._switchDecided = {};
     this._switchHappened = {};
+    this._switchLog = {};
   }
 
   // ── availability flags ───────────────────────────────────────────────────────
