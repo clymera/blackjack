@@ -150,7 +150,7 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
     );
   }
 
-  const { players, dealer, phase, shoeInfo, activeSeat, canDoubleDown, canAffordDouble, canSplit, canAffordSplit, variant } = gameState;
+  const { players, dealer, phase, shoeInfo, activeSeat, canDoubleDown, canAffordDouble, isFreeDouble, canSplit, canAffordSplit, isFreeSplit, variant } = gameState;
   const me = players.find(p => p.seat === localSeat) ?? players[0];
   const isRoundOver = phase === 'ROUND_RESULT';
   const isPlayerTurn = phase === 'PLAYING' && activeSeat === localSeat;
@@ -201,8 +201,10 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
           isPlayerTurn={isPlayerTurn}
           canDoubleDown={isPlayerTurn && canDoubleDown}
           canAffordDouble={isPlayerTurn && (canAffordDouble ?? canDoubleDown)}
+          isFreeDouble={isPlayerTurn && (isFreeDouble ?? false)}
           canSplit={isPlayerTurn && canSplit}
           canAffordSplit={isPlayerTurn && (canAffordSplit ?? canSplit)}
+          isFreeSplit={isPlayerTurn && (isFreeSplit ?? false)}
           onHit={onHit}
           onStand={onStand}
           onDoubleDown={onDoubleDown}

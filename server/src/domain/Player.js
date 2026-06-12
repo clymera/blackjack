@@ -13,6 +13,7 @@ class Player {
     this.hands = [new Hand()];
     this.handStatuses = [PlayerStatus.PLAYING];
     this.bets = [0];
+    this.freeBetAmounts = [0]; // parallel to bets[]; tracks free-bet-token portion of each hand's bet
     this._activeHandIdx = 0;
     this.chipBalance = 0;
     this.totalBought = 0;
@@ -50,6 +51,7 @@ class Player {
     this.hands = [new Hand()];
     this.handStatuses = [PlayerStatus.PLAYING];
     this.bets = [this.bets[0]]; // preserve primary bet from BETTING phase; split bets cleared
+    this.freeBetAmounts = [0];
     this._activeHandIdx = 0;
   }
 }

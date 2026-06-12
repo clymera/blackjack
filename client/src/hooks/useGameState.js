@@ -87,10 +87,13 @@ export function useGameState() {
           const meOutcome = msg.payload.outcomes?.find(o => o.seat === localSeatRef.current);
           if (meOutcome?.handResults?.length) {
             const netGain = meOutcome.handResults.reduce((total, h) => {
+              const freeBet = h.freeBetAmount || 0;
+              const realBet = h.bet - freeBet;
+              // Net change vs pre-round: win/BJ measured on full bet; lose only costs realBet.
               if (h.outcome === 'win')       return total + h.bet;
               if (h.outcome === 'blackjack') return total + Math.floor(h.bet * 1.5);
-              if (h.outcome === 'lose')      return total - h.bet;
-              return total; // push
+              if (h.outcome === 'lose')      return total - realBet;
+              return total; // push: net 0
             }, 0);
             setPreRoundBalance(meOutcome.chipBalance - netGain);
           }

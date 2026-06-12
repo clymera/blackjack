@@ -2,6 +2,7 @@ const VARIANT_LABELS = {
   'standard': 'Standard',
   'double-down-madness': 'Double Down Madness',
   'down-under': 'Down Under',
+  'free-bet': 'Free Bet',
 };
 
 const DDM_RULES = [
@@ -24,10 +25,22 @@ const DOWN_UNDER_RULES = [
   'Blackjack pays 3:2',
 ].join('\n');
 
+const FREE_BET_RULES = [
+  'Free Double on hard 9, 10, or 11 (two cards) — no chip cost',
+  'Regular doubles still available on all other two-card hands',
+  'Free Split on any pair except 10-value cards (10, J, Q, K)',
+  'Re-split pairs up to 4 hands, including aces',
+  'Double after split allowed',
+  'Dealer hits soft 17',
+  'Dealer 22 → all hands push (no player bust exemption)',
+  'Blackjack pays 3:2',
+].join('\n');
+
 const RULE_SUMMARIES = {
   'standard': 'Standard 6-deck blackjack\nDealer stands on soft 17\nDouble on 9–11\nBlackjack pays 3:2',
   'double-down-madness': DDM_RULES,
   'down-under': DOWN_UNDER_RULES,
+  'free-bet': FREE_BET_RULES,
 };
 
 export function VariantBadge({ variant }) {
