@@ -52,6 +52,14 @@ class IGameVariant {
   // second card (e.g. split aces in Down Under Blackjack). Default: never.
   autoStandAfterSplitCard(_hand) { return false; }
 
+  // Return true if this double action qualifies as a "free double" (no chip deduction).
+  // Default: never free.
+  isFreeDouble(_hand) { return false; }
+
+  // Return true if this split action qualifies as a "free split" (no chip deduction
+  // for the new hand). Default: never free.
+  isFreeSplit(_hand) { return false; }
+
   // Return any extra actions available to the player beyond hit/stand/double/split.
   getSpecialActions(_hand, _gameState) { return []; }
 

@@ -189,7 +189,11 @@ class WebSocketServer {
     }
 
     const player = table.getPlayer(seat);
-    this._betting.doubleDown(player);
+    if (table.isFreeDouble(seat)) {
+      this._betting.freeDoubleDown(player);
+    } else {
+      this._betting.doubleDown(player);
+    }
 
     table.playerDoubleDown(seat);
 
@@ -214,7 +218,11 @@ class WebSocketServer {
 
     const player = table.getPlayer(seat);
     try {
-      this._betting.placeSplitBet(player);
+      if (table.isFreeSplit(seat)) {
+        this._betting.placeFreeSplitBet(player);
+      } else {
+        this._betting.placeSplitBet(player);
+      }
     } catch (err) {
       return this._tm.sendError(socket, err.message);
     }
@@ -326,8 +334,9 @@ class WebSocketServer {
     if (!dealerUpCard) return this._tm.sendError(socket, 'Dealer has no visible card.');
 
     const advisor = this._tm.table.variant.getAdvisor(this._tm.table.holeCardTier) || this._advisor;
-    const action = advisor.getRecommendation(player.hand, dealerUpCard);
-    const reasoning = this._buildReasoning(player.hand, dealerUpCard, advisor);
+    const isFreeHand = (player.freeBetAmounts?.[player._activeHandIdx] ?? 0) > 0;
+    const action = advisor.getRecommendation(player.hand, dealerUpCard, isFreeHand);
+    const reasoning = this._buildReasoning(player.hand, dealerUpCard, advisor, isFreeHand);
     this._tm.send(socket, 'HINT_RESPONSE', { action, reasoning });
   }
 
@@ -402,8 +411,10 @@ class WebSocketServer {
       activeSeat: table.activeSeat,
       canDoubleDown: table.canDoubleDown(table.activeSeat),
       canAffordDouble: table.canAffordDouble(table.activeSeat),
+      isFreeDouble: table.isFreeDouble(table.activeSeat),
       canSplit: table.canSplit(table.activeSeat),
       canAffordSplit: table.canAffordSplit(table.activeSeat),
+      isFreeSplit: table.isFreeSplit(table.activeSeat),
       variant: table.variant.name,
       availableVariants: registry.list(),
       players: this._serializePlayers(),
@@ -447,6 +458,7 @@ class WebSocketServer {
           playerScore: hand.getScore(),
           playerHand: hand.getCards().map(c => ({ suit: c.suit, rank: c.rank })),
           bet: player.bets[i],
+          freeBetAmount: player.freeBetAmounts ? (player.freeBetAmounts[i] || 0) : 0,
         }));
 
         return {
@@ -477,6 +489,7 @@ class WebSocketServer {
         cards: h.getCards().map(c => ({ suit: c.suit, rank: c.rank })),
         score: h.getScore(),
         bet: player.bets[i],
+        freeBetAmount: player.freeBetAmounts ? (player.freeBetAmounts[i] || 0) : 0,
         status: player.handStatuses[i],
       }));
       return {
@@ -506,7 +519,7 @@ class WebSocketServer {
     };
   }
 
-  _buildReasoning(playerHand, dealerUpCard, advisor) {
+  _buildReasoning(playerHand, dealerUpCard, advisor, isFreeHand = false) {
     const score = playerHand.getScore();
     const soft = playerHand.isSoft();
     const cards = playerHand.getCards();
@@ -514,7 +527,7 @@ class WebSocketServer {
     const handDesc = isPair
       ? `pair of ${cards[0].rank}s`
       : `${soft ? 'soft' : 'hard'} ${score}`;
-    const label = advisor.getActionLabel(playerHand, dealerUpCard);
+    const label = advisor.getActionLabel(playerHand, dealerUpCard, isFreeHand);
     return `${label} — ${handDesc} vs dealer ${dealerUpCard.rank}`;
   }
 }

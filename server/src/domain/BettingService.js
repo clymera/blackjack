@@ -18,6 +18,15 @@ class BettingService {
     if (betAmount > player.chipBalance) throw new Error('Insufficient chips to double down');
     player.chipBalance -= betAmount;
     player.bets[handIdx] *= 2;
+    // freeBetAmounts unchanged — real double adds no free-bet portion
+  }
+
+  // Free double: no chip deduction; matched with a free-bet token equal to current bet.
+  freeDoubleDown(player) {
+    const handIdx = player.activeHandIdx;
+    const betAmount = player.bets[handIdx];
+    player.freeBetAmounts[handIdx] = (player.freeBetAmounts[handIdx] || 0) + betAmount;
+    player.bets[handIdx] *= 2;
   }
 
   placeSplitBet(player) {
@@ -27,18 +36,33 @@ class BettingService {
     // Table.playerSplit manages the bets array structure via splice
   }
 
-  // Settle a specific hand's bet (used for split hands).
+  // Free split: no chip deduction; the new split hand's bet is a free-bet token.
+  // Table.playerSplit manages the bets/freeBetAmounts array structure via splice.
+  placeFreeSplitBet(_player) {
+    // No chip deduction — free-bet token covers the split hand's bet.
+    // freeBetAmounts for the new hand is set by Table.playerSplit after the splice.
+  }
+
+  // Settle a specific hand's bet, accounting for any free-bet token portion.
+  // Win payout = realBet (returned) + totalBet (winnings on full bet).
+  // Push payout = realBet only (free-bet token taken by house).
+  // Lose payout = 0 (real chips already deducted; free-bet token taken by house).
   settleHand(player, outcome, handIndex) {
-    const bet = player.bets[handIndex];
+    const totalBet = player.bets[handIndex];
+    const freeBet = player.freeBetAmounts ? (player.freeBetAmounts[handIndex] || 0) : 0;
+    const realBet = totalBet - freeBet;
+
     switch (outcome) {
       case 'win':
-        player.chipBalance += bet * 2;
+        // Player gets back real chips + winnings on full (real + free) bet
+        player.chipBalance += realBet + totalBet;
         break;
       case 'blackjack':
-        player.chipBalance += Math.floor(bet * 2.5);
+        player.chipBalance += realBet + Math.floor(totalBet * 1.5);
         break;
       case 'push':
-        player.chipBalance += bet;
+        // Only real chips returned; free-bet token taken by house
+        player.chipBalance += realBet;
         break;
       case 'lose':
         break;
@@ -46,6 +70,7 @@ class BettingService {
         throw new Error(`Unknown outcome: ${outcome}`);
     }
     player.bets[handIndex] = 0;
+    if (player.freeBetAmounts) player.freeBetAmounts[handIndex] = 0;
   }
 
   // Backwards-compatible: settles the primary (first) hand.

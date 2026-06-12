@@ -211,11 +211,18 @@ class Table {
     const secondCard = new Hand();
     secondCard.addCard(cards[1]);
 
+    // Determine if this split is a free split before modifying the hand arrays.
+    const isFree = this._variant.isFreeSplit(hand);
+    const originalBet = player.bets[handIdx];
+
     // Replace active hand; insert the new hand right after it (preserves play order)
     player.hands[handIdx] = firstCard;
     player.hands.splice(handIdx + 1, 0, secondCard);
     player.handStatuses.splice(handIdx + 1, 0, PlayerStatus.PLAYING);
-    player.bets.splice(handIdx + 1, 0, player.bets[handIdx]);
+    player.bets.splice(handIdx + 1, 0, originalBet);
+    // Free split: new hand's entire bet is a free-bet token (no chips deducted).
+    // Real split: new hand has no free-bet component.
+    player.freeBetAmounts.splice(handIdx + 1, 0, isFree ? originalBet : 0);
 
     // Deal second card to the active hand only. Subsequent hands receive their
     // second card when play advances to them — standard casino procedure.
@@ -263,8 +270,20 @@ class Table {
 
   canAffordDouble(seat) {
     if (!this.canDoubleDown(seat)) return false;
+    // Free doubles cost no chips
+    if (this.isFreeDouble(seat)) return true;
     const player = this._seats[seat - 1];
     return player.chipBalance >= player.bets[player._activeHandIdx];
+  }
+
+  // Returns true when the current double action would be a free double (no chip cost).
+  isFreeDouble(seat) {
+    if (this._phase !== TablePhase.PLAYING) return false;
+    if (seat !== this._activeSeat) return false;
+    const player = this._seats[seat - 1];
+    if (!player) return false;
+    const hand = player.hands[player._activeHandIdx];
+    return this._variant.isFreeDouble(hand);
   }
 
   canSplit(seat) {
@@ -283,8 +302,20 @@ class Table {
 
   canAffordSplit(seat) {
     if (!this.canSplit(seat)) return false;
+    // Free splits cost no chips
+    if (this.isFreeSplit(seat)) return true;
     const player = this._seats[seat - 1];
     return player.chipBalance >= player.bets[player._activeHandIdx];
+  }
+
+  // Returns true when the current split action would be a free split (no chip cost).
+  isFreeSplit(seat) {
+    if (this._phase !== TablePhase.PLAYING) return false;
+    if (seat !== this._activeSeat) return false;
+    const player = this._seats[seat - 1];
+    if (!player) return false;
+    const hand = player.hands[player._activeHandIdx];
+    return this._variant.isFreeSplit(hand);
   }
 
   // ── shoe delegation ──────────────────────────────────────────────────────────
