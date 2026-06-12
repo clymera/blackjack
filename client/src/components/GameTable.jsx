@@ -8,6 +8,7 @@ import { BettingPanel } from './BettingPanel';
 import { ChipDisplay } from './ChipDisplay';
 import { Leaderboard } from './Leaderboard';
 import { VariantBadge } from './VariantBadge';
+import { BetDisplay } from './BetDisplay';
 
 // ── Out of chips modal ────────────────────────────────────────────────────────
 
@@ -83,8 +84,8 @@ export function ResultBanner({ myResult, dealerScore, playerName, preRoundBalanc
                 ({playerName}: {h.playerScore} — Dealer: {dealerScore})
               </span>
               {h.bet != null && (
-                <span style={{ marginLeft: '0.5rem', color: '#888', fontSize: '0.82rem' }}>
-                  Bet: {h.bet}
+                <span style={{ marginLeft: '0.5rem', fontSize: '0.82rem' }}>
+                  <BetDisplay bet={h.bet} freeBetAmount={h.freeBetAmount} />
                 </span>
               )}
             </div>

@@ -1,5 +1,6 @@
 import { HandDisplay } from './HandDisplay';
 import { ScoreBadge } from './ScoreBadge';
+import { BetDisplay } from './BetDisplay';
 
 const STATUS_BADGES = {
   bust:      { label: 'Bust',      bg: '#8b0000' },
@@ -41,8 +42,8 @@ function SingleHand({ hand, isActiveHand, isSplit }) {
       </div>
       <HandDisplay cards={hand.cards} />
       {hand.bet > 0 && (
-        <div style={{ marginTop: '0.25rem', fontSize: '0.75rem', color: '#f0a500' }}>
-          Bet: {hand.bet}
+        <div style={{ marginTop: '0.25rem', fontSize: '0.75rem' }}>
+          <BetDisplay bet={hand.bet} freeBetAmount={hand.freeBetAmount} />
         </div>
       )}
     </div>
@@ -56,7 +57,8 @@ export function PlayerSeat({ player, isActive, isLocal }) {
   // so SingleHand can be used uniformly.
   const hands = hasSplit
     ? player.hands
-    : [{ cards: player.cards, score: player.score, bet: player.currentBet, status: player.status }];
+    : [{ cards: player.cards, score: player.score, bet: player.currentBet,
+         freeBetAmount: player.hands?.[0]?.freeBetAmount ?? 0, status: player.status }];
 
   return (
     <div
