@@ -513,52 +513,146 @@ describe('Dealer 22 push rule', () => {
   });
 });
 
-// ── FreeBetStrategyAdvisor — placeholder all-S tables ────────────────────────
+// ── FreeBetStrategyAdvisor — populated strategy tables ───────────────────────
 
-describe('FreeBetStrategyAdvisor — placeholder tables', () => {
-  const advisor = new FreeBetStrategyAdvisor();
-  const dealerUpCard = c('7');
+describe('FreeBetStrategyAdvisor — real hand hard totals', () => {
+  const adv = new FreeBetStrategyAdvisor();
 
-  test('all hard totals return stand for real hand', () => {
-    for (let total = 4; total <= 21; total++) {
-      const h = new Hand();
-      // Build a hand with the right total (simple: use two cards)
-      if (total <= 11) {
-        h.addCard(c('2'));
-        // Add cards summing to total - 2
-        const remaining = total - 2;
-        if (remaining <= 9) { h.addCard(new Card('♠', String(remaining))); }
-        else { h.addCard(c('9')); h.addCard(new Card('♠', String(remaining - 9))); }
-      }
-      // Just test a sample
-    }
-    expect(advisor.getRecommendation(makeHand('K', '7'), dealerUpCard)).toBe('stand');
-    expect(advisor.getRecommendation(makeHand('4', '8'), dealerUpCard)).toBe('stand');
+  test.each([
+    ['3','5','7','hit',  'hard 8 vs 7'],
+    ['4','5','7','double','hard 9 vs 7 (FD)'],
+    ['5','5','2','double','hard 10 via pair → pairs table FD vs 2'],
+    ['5','6','2','double','hard 11 vs 2 (FD)'],
+    ['7','5','5','stand', 'hard 12 vs 5'],
+    ['7','5','4','hit',   'hard 12 vs 4'],
+    ['7','5','7','hit',   'hard 12 vs 7'],
+    ['7','6','2','hit',   'hard 13 vs 2'],
+    ['7','6','3','stand', 'hard 13 vs 3'],
+    ['8','6','2','stand', 'hard 14 vs 2'],
+    ['8','6','7','hit',   'hard 14 vs 7'],
+    ['9','7','6','stand', 'hard 16 vs 6'],
+    ['9','7','7','hit',   'hard 16 vs 7'],
+    ['9','8','A','stand', 'hard 17 vs A'],
+    ['9','8','7','stand', 'hard 17 vs 7 (real hand stands)'],
+    ['K','8','2','stand', 'hard 18 vs 2'],
+  ])('%s+%s vs dealer %s → %s (%s)', (r1, r2, dUp, expected) => {
+    expect(adv.getRecommendation(makeHand(r1, r2), c(dUp))).toBe(expected);
+  });
+});
+
+describe('FreeBetStrategyAdvisor — real hand soft totals', () => {
+  const adv = new FreeBetStrategyAdvisor();
+
+  test.each([
+    ['A','2','6','hit',   'soft 13 vs 6'],
+    ['A','5','6','double','soft 16 vs 6 (D)'],
+    ['A','5','7','hit',   'soft 16 vs 7'],
+    ['A','6','5','double','soft 17 vs 5 (D)'],
+    ['A','6','4','hit',   'soft 17 vs 4'],
+    ['A','7','5','double','soft 18 vs 5 (D)'],
+    ['A','7','2','stand', 'soft 18 vs 2'],
+    ['A','7','9','hit',   'soft 18 vs 9'],
+    ['A','8','5','stand', 'soft 19 vs 5'],
+    ['A','9','6','stand', 'soft 20 vs 6'],
+  ])('%s+%s vs dealer %s → %s (%s)', (r1, r2, dUp, expected) => {
+    expect(adv.getRecommendation(makeHand(r1, r2), c(dUp))).toBe(expected);
+  });
+});
+
+describe('FreeBetStrategyAdvisor — free hand hard totals', () => {
+  const adv = new FreeBetStrategyAdvisor();
+
+  test.each([
+    ['3','5','7','hit',   'hard 8 vs 7 (same as real)'],
+    ['4','5','7','double','hard 9 vs 7 (FD, same as real)'],
+    ['8','6','2','hit',   'hard 14 vs 2 — free hand hits (real hand stands)'],
+    ['8','6','3','stand', 'hard 14 vs 3 — free hand stands'],
+    ['9','7','6','stand', 'hard 16 vs 6'],
+    ['9','7','7','hit',   'hard 16 vs 7'],
+    ['9','8','2','stand', 'hard 17 vs 2'],
+    ['9','8','7','hit',   'hard 17 vs 7 (free hand hits — unusual)'],
+    ['9','8','9','hit',   'hard 17 vs 9 (free hand hits)'],
+    ['9','8','10','stand','hard 17 vs 10 (free hand stands)'],
+    ['9','8','A','hit',   'hard 17 vs A (free hand hits)'],
+    ['K','8','A','stand', 'hard 18 vs A'],
+  ])('%s+%s vs dealer %s → %s (%s)', (r1, r2, dUp, expected) => {
+    expect(adv.getRecommendation(makeHand(r1, r2), c(dUp), true)).toBe(expected);
+  });
+});
+
+describe('FreeBetStrategyAdvisor — free hand soft totals', () => {
+  const adv = new FreeBetStrategyAdvisor();
+
+  test.each([
+    ['A','7','2','hit',   'soft 18 vs 2'],
+    ['A','7','3','hit',   'soft 18 vs 3'],
+    ['A','7','4','double','soft 18 vs 4 (D)'],
+    ['A','7','6','double','soft 18 vs 6 (D)'],
+    ['A','7','7','stand', 'soft 18 vs 7'],
+    ['A','7','8','hit',   'soft 18 vs 8'],
+    ['A','8','2','stand', 'soft 19 vs 2'],
+    ['A','8','5','double','soft 19 vs 5 (D)'],
+    ['A','8','6','double','soft 19 vs 6 (D)'],
+    ['A','8','7','stand', 'soft 19 vs 7'],
+    ['A','9','5','stand', 'soft 20 vs 5'],
+    ['A','9','6','double','soft 20 vs 6 (D)'],
+    ['A','9','7','stand', 'soft 20 vs 7'],
+  ])('%s+%s vs dealer %s → %s (%s)', (r1, r2, dUp, expected) => {
+    expect(adv.getRecommendation(makeHand(r1, r2), c(dUp), true)).toBe(expected);
+  });
+});
+
+describe('FreeBetStrategyAdvisor — pairs (both hand types)', () => {
+  const adv = new FreeBetStrategyAdvisor();
+
+  test.each([
+    ['2','2','7','split', '2s → FP'],
+    ['4','4','7','split', '4s → FP'],
+    ['5','5','7','double','5s → FD (hard 10)'],
+    ['5','5','A','double','5s vs A → FD'],
+    ['8','8','7','split', '8s → FP'],
+    ['9','9','7','split', '9s → FP'],
+    ['10','10','7','stand','10s → S (no free split)'],
+    ['J','J','7','stand', 'Js → S (no free split)'],
+    ['A','A','7','split', 'As → FP'],
+  ])('%s+%s vs dealer %s → %s (%s)', (r1, r2, dUp, expected) => {
+    // Same result for real and free hands — pairs table is shared
+    expect(adv.getRecommendation(makeHand(r1, r2), c(dUp))).toBe(expected);
+    expect(adv.getRecommendation(makeHand(r1, r2), c(dUp), true)).toBe(expected);
+  });
+});
+
+describe('FreeBetStrategyAdvisor — double degrades to hit on 3+ card hands', () => {
+  const adv = new FreeBetStrategyAdvisor();
+
+  test('hard 9 with 3 cards degrades double to hit (real hand)', () => {
+    const h = makeHand('4', '3', '2'); // 4+3+2 = hard 9, 3 cards
+    expect(adv.getRecommendation(h, c('7'))).toBe('hit');
   });
 
-  test('all soft totals return stand for real hand', () => {
-    expect(advisor.getRecommendation(makeHand('A', '7'), dealerUpCard)).toBe('stand');
-    expect(advisor.getRecommendation(makeHand('A', '2'), dealerUpCard)).toBe('stand');
+  test('hard 11 with 3 cards degrades double to hit (free hand)', () => {
+    const h = makeHand('5', '4', '2'); // 5+4+2 = hard 11, 3 cards
+    expect(adv.getRecommendation(h, c('7'), true)).toBe('hit');
   });
 
-  test('pairs return stand for both real and free hands', () => {
-    expect(advisor.getRecommendation(makeHand('8', '8'), dealerUpCard)).toBe('stand');
-    expect(advisor.getRecommendation(makeHand('8', '8'), dealerUpCard, true)).toBe('stand');
+  test('soft 16 double with 3 cards degrades to hit (real hand)', () => {
+    const h = makeHand('A', '2', '3'); // A+2+3 = soft 16, 3 cards
+    expect(adv.getRecommendation(h, c('6'))).toBe('hit');
   });
 
-  test('free hand uses HARD_FREE table (also all-S placeholder)', () => {
-    expect(advisor.getRecommendation(makeHand('K', '7'), dealerUpCard, true)).toBe('stand');
+  test('2-card hard 9 still recommends double', () => {
+    expect(adv.getRecommendation(makeHand('4', '5'), c('7'))).toBe('double');
   });
+});
 
-  test('free hand uses SOFT_FREE table (also all-S placeholder)', () => {
-    expect(advisor.getRecommendation(makeHand('A', '7'), dealerUpCard, true)).toBe('stand');
-  });
+describe('FreeBetStrategyAdvisor — getActionLabel', () => {
+  const adv = new FreeBetStrategyAdvisor();
 
-  test('getActionLabel returns string for real and free hands', () => {
-    const label1 = advisor.getActionLabel(makeHand('K', '8'), dealerUpCard);
-    const label2 = advisor.getActionLabel(makeHand('K', '8'), dealerUpCard, true);
-    expect(typeof label1).toBe('string');
-    expect(typeof label2).toBe('string');
+  test('returns string labels for all outcomes', () => {
+    expect(adv.getActionLabel(makeHand('K', '8'), c('7'))).toBe('Stand');
+    expect(adv.getActionLabel(makeHand('4', '5'), c('7'))).toBe('Double');
+    expect(adv.getActionLabel(makeHand('8', '8'), c('7'))).toBe('Split');
+    expect(adv.getActionLabel(makeHand('5', '3'), c('7'))).toBe('Hit');
   });
 });
 
