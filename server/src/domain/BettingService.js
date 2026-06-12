@@ -29,6 +29,16 @@ class BettingService {
     player.bets[handIdx] *= 2;
   }
 
+  // Blackjack Switch: place a second equal bet on bets[1] (called after placeBet).
+  placeSwitchSecondBet(player, amount) {
+    if (amount > player.chipBalance) throw new Error('Insufficient chips for second hand');
+    player.chipBalance -= amount;
+    if (player.bets.length < 2) player.bets.push(amount);
+    else player.bets[1] = amount;
+    if (player.freeBetAmounts.length < 2) player.freeBetAmounts.push(0);
+    else player.freeBetAmounts[1] = 0;
+  }
+
   placeSplitBet(player) {
     const betAmount = player.bets[player.activeHandIdx];
     if (betAmount > player.chipBalance) throw new Error('Insufficient chips to split');

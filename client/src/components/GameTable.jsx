@@ -110,14 +110,14 @@ export function ResultBanner({ myResult, dealerScore, playerName, preRoundBalanc
           )}
         </>
       )}
-      <FeedbackPanel actionLog={myResult.actionLog} />
+      <FeedbackPanel actionLog={myResult.actionLog} switchAction={myResult.switchAction} />
     </div>
   );
 }
 
 // ── Main GameTable ────────────────────────────────────────────────────────────
 
-export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat, preRoundBalance, onBuyChips, onPlaceBet, onSitOut, onHit, onStand, onDoubleDown, onSplit, onHint, onNewRound, onLeave }) {
+export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat, preRoundBalance, onBuyChips, onPlaceBet, onSitOut, onHit, onStand, onDoubleDown, onSplit, onHint, onSwitch, onKeep, onSwitchHint, onNewRound, onLeave }) {
   if (!gameState || gameState.phase === 'WAITING') {
     return (
       <div style={{ padding: '1.5rem', maxWidth: '400px', margin: '3rem auto', textAlign: 'center' }}>
@@ -151,9 +151,11 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
     );
   }
 
-  const { players, dealer, phase, shoeInfo, activeSeat, canDoubleDown, canAffordDouble, isFreeDouble, canSplit, canAffordSplit, isFreeSplit, variant } = gameState;
+  const { players, dealer, phase, shoeInfo, activeSeat, canDoubleDown, canAffordDouble, isFreeDouble, canSplit, canAffordSplit, isFreeSplit, switchDecisions, variant } = gameState;
   const isRoundOver = phase === 'ROUND_RESULT';
   const isPlayerTurn = phase === 'PLAYING' && activeSeat === localSeat;
+  const isSwitchPhase = phase === 'SWITCHING';
+  const hasDecidedSwitch = isSwitchPhase && switchDecisions?.[localSeat] === true;
   const myResult = roundResult?.outcomes?.find(o => o.seat === localSeat)
     ?? roundResult?.outcomes?.[0];
 
@@ -225,11 +227,16 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
           canSplit={isPlayerTurn && canSplit}
           canAffordSplit={isPlayerTurn && (canAffordSplit ?? canSplit)}
           isFreeSplit={isPlayerTurn && (isFreeSplit ?? false)}
+          isSwitchPhase={isSwitchPhase}
+          hasDecidedSwitch={hasDecidedSwitch}
           onHit={onHit}
           onStand={onStand}
           onDoubleDown={onDoubleDown}
           onSplit={onSplit}
           onHint={onHint}
+          onSwitch={onSwitch}
+          onKeep={onKeep}
+          onSwitchHint={onSwitchHint}
           onNewRound={onNewRound}
           showNewRound={isRoundOver}
         />

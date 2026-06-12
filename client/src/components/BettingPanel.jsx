@@ -8,11 +8,14 @@ export function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet, onS
   const me = gameState?.players?.find(p => p.seat === localSeat) ?? gameState?.players?.[0];
   const balance = me?.chipBalance ?? 0;
   const betPlaced = (me?.currentBet ?? 0) > 0;
+  const isSwitch = gameState?.variant === 'blackjack-switch';
+  // Switch requires two equal bets; cap at half the balance (floored).
+  const maxBet = isSwitch ? Math.floor(balance / 2) : balance;
   const isSittingOut = me?.sittingOut ?? false;
   const others = gameState?.players?.filter(p => p.seat !== me?.seat) ?? [];
   const waitingFor = others.filter(p => p.currentBet === 0 && !p.sittingOut).map(p => p.name);
 
-  const addToBet = (amt) => setBetAmount(b => Math.min(b + amt, balance));
+  const addToBet = (amt) => setBetAmount(b => Math.min(b + amt, maxBet));
 
   if (isSittingOut) {
     return (
@@ -49,6 +52,12 @@ export function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet, onS
   return (
     <div style={{ padding: '1.5rem', maxWidth: '440px', margin: '3rem auto', textAlign: 'center' }}>
       <h2>Place Your Bet</h2>
+      {isSwitch && (
+        <p style={{ color: '#90caf9', fontSize: '0.85rem', marginBottom: '0.5rem' }}>
+          Blackjack Switch: your bet is placed on both hands (2×).
+          {maxBet > 0 ? ` Max bet: ${maxBet}.` : ' Buy more chips to play.'}
+        </p>
+      )}
       <p style={{ fontSize: '1.1rem' }}>
         Chips: <strong data-testid="chip-balance">{balance}</strong>
       </p>
@@ -71,15 +80,15 @@ export function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet, onS
           <button
             key={amt}
             onClick={() => addToBet(amt)}
-            disabled={balance === 0 || betAmount >= balance}
+            disabled={maxBet === 0 || betAmount >= maxBet}
             style={{ margin: '0 0.2rem', padding: '0.3rem 0.7rem' }}
           >
             +{amt}
           </button>
         ))}
-        <button onClick={() => setBetAmount(balance)} disabled={balance === 0}
+        <button onClick={() => setBetAmount(maxBet)} disabled={maxBet === 0}
           style={{ margin: '0 0.2rem', padding: '0.3rem 0.7rem' }}>
-          All In
+          {isSwitch ? 'Max' : 'All In'}
         </button>
         <button onClick={() => setBetAmount(0)} disabled={betAmount === 0}
           style={{ margin: '0 0.2rem', padding: '0.3rem 0.7rem' }}>
@@ -89,7 +98,7 @@ export function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet, onS
 
       <button
         onClick={() => onPlaceBet(betAmount)}
-        disabled={betAmount === 0}
+        disabled={betAmount === 0 || betAmount > maxBet}
         style={{ fontSize: '1.1rem', padding: '0.6rem 2rem' }}
       >
         Place Bet

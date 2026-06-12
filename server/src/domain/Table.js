@@ -8,6 +8,7 @@ const MAX_SPLIT_HANDS = 4;
 const TablePhase = {
   WAITING: 'WAITING',
   BETTING: 'BETTING',
+  SWITCHING: 'SWITCHING', // Blackjack Switch: players decide to swap second cards or keep
   PLAYING: 'PLAYING',
   ROUND_RESULT: 'ROUND_RESULT',
 };
@@ -26,6 +27,9 @@ class Table {
     this._holeCardTier = null; // "small"|"medium"|"high"|null — set after peek, no BJ
     this._actionLogs = {};  // seat → [{action, playerCards, dealerUpCard}]
     this._outcomes = {};    // seat → outcome[] (one per hand)
+    this._switchDecided = {};  // seat → true when player decided switch/keep (Blackjack Switch)
+    this._switchHappened = {}; // seat → boolean: true if player switched cards
+    this._switchLog = {};   // seat → {action, hand0Cards, hand1Cards, dealerUpCard}
   }
 
   // ── seat management ─────────────────────────────────────────────────────────
@@ -88,10 +92,26 @@ class Table {
     this._holeCardTier = null;
     this._actionLogs = {};
     this._outcomes = {};
+    this._switchDecided = {};
+    this._switchHappened = {};
+    this._switchLog = {};
 
+    const handCount = this._variant.getInitialHandCount();
     for (const seat of this.getOccupiedSeats()) {
-      this._seats[seat - 1].reset();
+      const player = this._seats[seat - 1];
+      const savedBets = handCount > 1 ? [...player.bets] : null;
+      player.reset();
       this._actionLogs[seat] = [];
+      // Multi-hand variants (e.g. Blackjack Switch): restore extra hands and their bets.
+      // Bets were set during BETTING phase but player.reset() only preserves bets[0].
+      if (handCount > 1 && !player.sittingOut) {
+        for (let h = 1; h < handCount; h++) {
+          player.hands.push(new Hand());
+          player.handStatuses.push(PlayerStatus.PLAYING);
+          player.bets[h] = savedBets?.[h] ?? 0;
+          player.freeBetAmounts[h] = 0;
+        }
+      }
     }
 
     // Sitting-out players are reset but not dealt in — exclude from turn order.
@@ -101,35 +121,33 @@ class Table {
       }
     }
 
-    // Deal initial cards. Variant controls how many cards players receive;
-    // dealer always gets two (one face-up, one hole card).
+    // Deal initial cards. For multi-hand players, deal one card to each hand per round.
+    // Dealer always gets two (one face-up, one hole card).
     for (const seat of activeSeats) {
-      this._seats[seat - 1].receiveCard(this._shoe.deal());
+      for (const hand of this._seats[seat - 1].hands) hand.addCard(this._shoe.deal());
     }
     this._dealer.receiveCard(this._shoe.deal());
     if (this._variant.getInitialPlayerCards() >= 2) {
       for (const seat of activeSeats) {
-        this._seats[seat - 1].receiveCard(this._shoe.deal());
+        for (const hand of this._seats[seat - 1].hands) hand.addCard(this._shoe.deal());
       }
     }
     this._dealer.receiveCard(this._shoe.deal()); // hole card
 
-    // Pre-mark player blackjacks before the dealer peek so outcomes are correct
-    // if the dealer also has blackjack (player BJ → push, others → lose).
+    // Pre-mark player blackjacks (all hands) before the dealer peek so outcomes
+    // are correct if the dealer also has blackjack.
     for (const seat of activeSeats) {
       const player = this._seats[seat - 1];
-      if (player.hand.isBlackjack()) {
-        player.handStatuses[player._activeHandIdx] = PlayerStatus.BLACKJACK;
-      }
+      player.hands.forEach((hand, i) => {
+        if (hand.isBlackjack()) player.handStatuses[i] = PlayerStatus.BLACKJACK;
+      });
     }
 
     // Always reveal hole card tier — variants that don't support it return null (no-op).
-    // Down Under reads the tier from every hole card regardless of the upcard.
     const holeCard = this._dealer.hand.getCards()[1];
     if (holeCard) this._holeCardTier = this._variant.getHoleCardTier(holeCard);
 
     // Peek for blackjack when the variant requires it (default: Ace or 10-value upcard).
-    // On blackjack the round ends immediately; the tier was already set above.
     const dealerUpCard = this._dealer.hand.getCards()[0];
     if (dealerUpCard && this._variant.shouldPeek(dealerUpCard)) {
       if (this._dealer.hand.isBlackjack()) {
@@ -141,9 +159,12 @@ class Table {
       }
     }
 
-    this._phase = TablePhase.PLAYING;
-    this._activeSeat = activeSeats[0];
-    this._skipAutoPassingSeats();
+    if (this._variant.requiresSwitchPhase()) {
+      this._phase = TablePhase.SWITCHING;
+      this._activeSeat = null;
+    } else {
+      this._enterPlaying(activeSeats);
+    }
   }
 
   playerHit(seat) {
@@ -236,6 +257,81 @@ class Table {
     // _activeHandIdx stays at handIdx — play current hand first (unless advanced above)
   }
 
+  // ── switch phase ─────────────────────────────────────────────────────────────
+
+  // Returns true if the seat can still make a switch decision.
+  canSwitch(seat) {
+    if (this._phase !== TablePhase.SWITCHING) return false;
+    const player = this._seats[seat - 1];
+    if (!player || player.sittingOut) return false;
+    return this._switchDecided[seat] !== true;
+  }
+
+  // Swap the second card dealt to each of the player's two hands.
+  playerSwitch(seat) {
+    if (this._phase !== TablePhase.SWITCHING) throw new Error('Not in switching phase');
+    const player = this._seats[seat - 1];
+    if (!player) throw new Error('No player at seat');
+    if (this._switchDecided[seat] === true) throw new Error('Already decided');
+
+    const h0 = player.hands[0].getCards();
+    const h1 = player.hands[1].getCards();
+    const dealerCards = this._dealer.hand.getCards();
+    this._switchLog[seat] = {
+      action: 'switch',
+      hand0Cards: h0.map(c => ({ suit: c.suit, rank: c.rank })),
+      hand1Cards: h1.map(c => ({ suit: c.suit, rank: c.rank })),
+      dealerUpCard: dealerCards[0] ? { suit: dealerCards[0].suit, rank: dealerCards[0].rank } : null,
+    };
+    const newHand0 = new Hand();
+    newHand0.addCard(h0[0]);
+    newHand0.addCard(h1[1]);
+    const newHand1 = new Hand();
+    newHand1.addCard(h1[0]);
+    newHand1.addCard(h0[1]);
+    player.hands[0] = newHand0;
+    player.hands[1] = newHand1;
+
+    // Clear pre-deal BJ marks on both hands — statuses are re-derived by
+    // _skipAutoPassingSeats once we enter PLAYING.
+    player.handStatuses[0] = PlayerStatus.PLAYING;
+    player.handStatuses[1] = PlayerStatus.PLAYING;
+
+    this._switchHappened[seat] = true;
+    this._switchDecided[seat] = true;
+    this._checkAllSwitchDecided();
+  }
+
+  // Keep second cards as dealt (no swap).
+  playerKeepCards(seat) {
+    if (this._phase !== TablePhase.SWITCHING) throw new Error('Not in switching phase');
+    const player = this._seats[seat - 1];
+    if (!player) throw new Error('No player at seat');
+    if (this._switchDecided[seat] === true) throw new Error('Already decided');
+
+    const h0 = player.hands[0].getCards();
+    const h1 = player.hands[1].getCards();
+    const dealerCards = this._dealer.hand.getCards();
+    this._switchLog[seat] = {
+      action: 'keep',
+      hand0Cards: h0.map(c => ({ suit: c.suit, rank: c.rank })),
+      hand1Cards: h1.map(c => ({ suit: c.suit, rank: c.rank })),
+      dealerUpCard: dealerCards[0] ? { suit: dealerCards[0].suit, rank: dealerCards[0].rank } : null,
+    };
+
+    this._switchHappened[seat] = false;
+    this._switchDecided[seat] = true;
+    this._checkAllSwitchDecided();
+  }
+
+  getSwitchDecisions() {
+    return { ...this._switchDecided };
+  }
+
+  getSwitchLog(seat) {
+    return this._switchLog[seat] ?? null;
+  }
+
   newRound() {
     if (this._phase !== TablePhase.ROUND_RESULT) throw new Error('Round not finished');
     this._phase = TablePhase.WAITING;
@@ -243,6 +339,9 @@ class Table {
     this._holeCardTier = null;
     this._outcomes = {};
     this._actionLogs = {};
+    this._switchDecided = {};
+    this._switchHappened = {};
+    this._switchLog = {};
     for (const seat of this.getOccupiedSeats()) {
       this._seats[seat - 1].sittingOut = false;
     }
@@ -255,6 +354,9 @@ class Table {
     this._holeCardTier = null;
     this._outcomes = {};
     this._actionLogs = {};
+    this._switchDecided = {};
+    this._switchHappened = {};
+    this._switchLog = {};
   }
 
   // ── availability flags ───────────────────────────────────────────────────────
@@ -368,18 +470,37 @@ class Table {
     if (seat !== this._activeSeat) throw new Error('Not this player\'s turn');
   }
 
+  _enterPlaying(activeSeats) {
+    this._phase = TablePhase.PLAYING;
+    this._activeSeat = activeSeats[0];
+    this._skipAutoPassingSeats();
+  }
+
+  _checkAllSwitchDecided() {
+    const activeSeats = this.getOccupiedSeats().filter(s => !this._seats[s - 1].sittingOut);
+    if (activeSeats.every(s => this._switchDecided[s] === true)) {
+      this._enterPlaying(activeSeats);
+    }
+  }
+
   _skipAutoPassingSeats() {
-    // Advance past any player who has an immediate blackjack on their first hand
+    // Advance past any hand that doesn't need player action.
+    // Uses _advanceHand() (not _advanceTurn()) so multi-hand players (Blackjack Switch)
+    // only skip the completed hand, not the entire player.
     while (this._activeSeat !== null) {
       const player = this._seats[this._activeSeat - 1];
-      if (!player || player.hand.isBlackjack()) {
-        if (player) {
-          player.handStatuses[player._activeHandIdx] = PlayerStatus.BLACKJACK;
-        }
-        this._advanceTurn();
-      } else {
-        break;
+      if (!player) { this._advanceTurn(); break; }
+      const handIdx = player._activeHandIdx;
+      const handStatus = player.handStatuses[handIdx];
+      // Hand needs player action: still PLAYING and not a natural blackjack.
+      if (handStatus === PlayerStatus.PLAYING && !player.hand.isBlackjack()) break;
+      // Auto-mark new blackjack if status not yet set (e.g. the hand was reset
+      // during playerSwitch and re-evaluated here).
+      if (player.hand.isBlackjack() && handStatus === PlayerStatus.PLAYING) {
+        player.handStatuses[handIdx] = PlayerStatus.BLACKJACK;
       }
+      // Advance within this player's hands first; only leaves the seat when all done.
+      this._advanceHand();
     }
   }
 
@@ -392,15 +513,23 @@ class Table {
     if (nextHandIdx < player.hands.length &&
         player.handStatuses[nextHandIdx] === PlayerStatus.PLAYING) {
       player._activeHandIdx = nextHandIdx;
+      const nextHand = player.hands[nextHandIdx];
       // Deal the deferred second card if this hand only has one card (split hand)
-      if (player.hands[nextHandIdx].getCards().length === 1) {
-        player.hands[nextHandIdx].addCard(this._shoe.deal());
+      if (nextHand.getCards().length === 1) {
+        nextHand.addCard(this._shoe.deal());
         // Auto-stand if variant requires it (e.g. split aces in Down Under).
-        if (this._variant.autoStandAfterSplitCard(player.hands[nextHandIdx])) {
+        if (this._variant.autoStandAfterSplitCard(nextHand)) {
           player.handStatuses[nextHandIdx] = PlayerStatus.STANDING;
           this._advanceHand();
           return;
         }
+      }
+      // Auto-skip BJ hands when the variant requests it (e.g. switched-to-BJ in
+      // Blackjack Switch). Default: false, so standard split BJ is not auto-skipped.
+      if (this._variant.autoPassBJHand(nextHand)) {
+        player.handStatuses[nextHandIdx] = PlayerStatus.BLACKJACK;
+        this._advanceHand();
+        return;
       }
     } else {
       this._advanceTurn();
@@ -447,6 +576,7 @@ class Table {
     for (const seat of this.getOccupiedSeats()) {
       const player = this._seats[seat - 1];
       if (player.sittingOut) continue;
+      const switchHappened = this._switchHappened[seat] ?? false;
 
       this._outcomes[seat] = player.hands.map((hand, i) =>
         this._variant.computeOutcome({
@@ -455,6 +585,7 @@ class Table {
           dealerScore,
           dealerBJ,
           dealerBust,
+          switchHappened,
         })
       );
     }
