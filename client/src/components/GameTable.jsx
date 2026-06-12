@@ -152,11 +152,30 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
   }
 
   const { players, dealer, phase, shoeInfo, activeSeat, canDoubleDown, canAffordDouble, isFreeDouble, canSplit, canAffordSplit, isFreeSplit, variant } = gameState;
-  const me = players.find(p => p.seat === localSeat) ?? players[0];
   const isRoundOver = phase === 'ROUND_RESULT';
   const isPlayerTurn = phase === 'PLAYING' && activeSeat === localSeat;
   const myResult = roundResult?.outcomes?.find(o => o.seat === localSeat)
     ?? roundResult?.outcomes?.[0];
+
+  // Settlement zeroes all bets in the game state before broadcasting. Re-inject
+  // pre-settlement bet amounts from roundResult so the seat display stays correct.
+  const displayPlayers = isRoundOver && roundResult
+    ? players.map(p => {
+        const result = roundResult.outcomes?.find(o => o.seat === p.seat);
+        if (!result?.handResults) return p;
+        return {
+          ...p,
+          currentBet: result.handResults[0]?.bet ?? p.currentBet,
+          hands: p.hands.map((h, i) => ({
+            ...h,
+            bet: result.handResults[i]?.bet ?? h.bet,
+            freeBetAmount: result.handResults[i]?.freeBetAmount ?? h.freeBetAmount ?? 0,
+          })),
+        };
+      })
+    : players;
+
+  const me = displayPlayers.find(p => p.seat === localSeat) ?? displayPlayers[0];
   const showOutOfChips = isRoundOver && (me?.chipBalance ?? 0) === 0;
 
   return (
@@ -179,7 +198,7 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
 
         {/* All player seats */}
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
-          {players.map(p => (
+          {displayPlayers.map(p => (
             <PlayerSeat
               key={p.seat}
               player={p}
@@ -224,7 +243,7 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
 
       {/* ── leaderboard sidebar ── */}
       <Leaderboard
-        players={players}
+        players={displayPlayers}
         activeSeat={activeSeat}
         localSeat={localSeat}
         phase={phase}
