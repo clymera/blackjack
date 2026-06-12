@@ -56,16 +56,19 @@ class WebSocketServer {
     const payload = msg.payload || {};
 
     switch (msg.event) {
-    case 'JOIN':          return this._handleJoin(socket, payload);
-    case 'HIT':           return this._handleHit(socket);
-    case 'STAND':         return this._handleStand(socket);
-    case 'DOUBLE_DOWN':   return this._handleDoubleDown(socket);
-    case 'SPLIT':         return this._handleSplit(socket);
-    case 'NEW_ROUND':     return this._handleNewRound(socket);
-    case 'BUY_CHIPS':     return this._handleBuyChips(socket, payload);
-    case 'PLACE_BET':     return this._handlePlaceBet(socket, payload);
-    case 'SIT_OUT':       return this._handleSitOut(socket);
-    case 'HINT_REQUEST':  return this._handleHintRequest(socket);
+    case 'JOIN':               return this._handleJoin(socket, payload);
+    case 'HIT':                return this._handleHit(socket);
+    case 'STAND':              return this._handleStand(socket);
+    case 'DOUBLE_DOWN':        return this._handleDoubleDown(socket);
+    case 'SPLIT':              return this._handleSplit(socket);
+    case 'NEW_ROUND':          return this._handleNewRound(socket);
+    case 'BUY_CHIPS':          return this._handleBuyChips(socket, payload);
+    case 'PLACE_BET':          return this._handlePlaceBet(socket, payload);
+    case 'SIT_OUT':            return this._handleSitOut(socket);
+    case 'HINT_REQUEST':       return this._handleHintRequest(socket);
+    case 'SWITCH_CARDS':        return this._handleSwitchCards(socket);
+    case 'KEEP_CARDS':          return this._handleKeepCards(socket);
+    case 'SWITCH_HINT_REQUEST': return this._handleSwitchHintRequest(socket);
     default:
       return this._tm.sendError(socket, `Unknown event: "${msg.event}".`);
     }
@@ -82,7 +85,7 @@ class WebSocketServer {
 
       if (table.getOccupiedSeats().length === 0 && phase !== TablePhase.WAITING) {
         table.resetToWaiting();
-      } else if (phase === TablePhase.PLAYING) {
+      } else if (phase === TablePhase.PLAYING || phase === TablePhase.SWITCHING) {
         this._broadcastGameState();
       } else if (phase === TablePhase.BETTING) {
         this._broadcastGameState();
@@ -285,6 +288,18 @@ class WebSocketServer {
       return this._tm.sendError(socket, err.message);
     }
 
+    // Blackjack Switch requires a second equal bet on the player's second hand.
+    if (table.variant.requiresSwitchPhase()) {
+      try {
+        this._betting.placeSwitchSecondBet(player, amount);
+      } catch (err) {
+        // Roll back the first bet.
+        player.chipBalance += amount;
+        player.bets[0] = 0;
+        return this._tm.sendError(socket, `Blackjack Switch requires chips for two equal bets (${amount * 2} total). ${err.message}`);
+      }
+    }
+
     if (this._allBetsPlaced()) {
       this._startRound();
     } else {
@@ -338,6 +353,49 @@ class WebSocketServer {
     const action = advisor.getRecommendation(player.hand, dealerUpCard, isFreeHand);
     const reasoning = this._buildReasoning(player.hand, dealerUpCard, advisor, isFreeHand);
     this._tm.send(socket, 'HINT_RESPONSE', { action, reasoning });
+  }
+
+  _handleSwitchCards(socket) {
+    const seat = this._tm.getSeat(socket);
+    if (seat === null) return this._tm.sendError(socket, 'Not in a game. Send JOIN first.');
+    const table = this._tm.table;
+    if (table.phase !== TablePhase.SWITCHING) {
+      return this._tm.sendError(socket, 'SWITCH_CARDS is only valid during the switching phase.');
+    }
+    if (!table.canSwitch(seat)) {
+      return this._tm.sendError(socket, 'Already decided for this round.');
+    }
+    table.playerSwitch(seat);
+    if (table.phase === TablePhase.ROUND_RESULT) this._settleRound();
+    this._broadcastGameState();
+    if (table.phase === TablePhase.ROUND_RESULT) this._broadcastRoundResult();
+  }
+
+  _handleKeepCards(socket) {
+    const seat = this._tm.getSeat(socket);
+    if (seat === null) return this._tm.sendError(socket, 'Not in a game. Send JOIN first.');
+    const table = this._tm.table;
+    if (table.phase !== TablePhase.SWITCHING) {
+      return this._tm.sendError(socket, 'KEEP_CARDS is only valid during the switching phase.');
+    }
+    if (!table.canSwitch(seat)) {
+      return this._tm.sendError(socket, 'Already decided for this round.');
+    }
+    table.playerKeepCards(seat);
+    if (table.phase === TablePhase.ROUND_RESULT) this._settleRound();
+    this._broadcastGameState();
+    if (table.phase === TablePhase.ROUND_RESULT) this._broadcastRoundResult();
+  }
+
+  _handleSwitchHintRequest(socket) {
+    const seat = this._tm.getSeat(socket);
+    if (seat === null) return this._tm.sendError(socket, 'Not in a game. Send JOIN first.');
+    const table = this._tm.table;
+    if (table.phase !== TablePhase.SWITCHING) {
+      return this._tm.sendError(socket, 'Switch hint only available during the switching phase.');
+    }
+    // Placeholder — switch strategy to be added in a future update.
+    this._tm.send(socket, 'HINT_RESPONSE', { action: null, reasoning: 'Switch strategy coming soon.' });
   }
 
   // ── round lifecycle ───────────────────────────────────────────────────────────
@@ -403,7 +461,8 @@ class WebSocketServer {
 
   _buildGameState() {
     const table = this._tm.table;
-    const isEnded = table.phase !== TablePhase.PLAYING;
+    // Only reveal dealer hole card at round end; hide during PLAYING and SWITCHING.
+    const revealHoleCard = table.phase === TablePhase.ROUND_RESULT;
     const dealerCards = table.dealer.hand.getCards();
 
     return {
@@ -415,14 +474,15 @@ class WebSocketServer {
       canSplit: table.canSplit(table.activeSeat),
       canAffordSplit: table.canAffordSplit(table.activeSeat),
       isFreeSplit: table.isFreeSplit(table.activeSeat),
+      switchDecisions: table.phase === TablePhase.SWITCHING ? table.getSwitchDecisions() : null,
       variant: table.variant.name,
       availableVariants: registry.list(),
       players: this._serializePlayers(),
       dealer: {
         cards: dealerCards.map((c, i) =>
-          !isEnded && i === 1 ? { hidden: true } : { suit: c.suit, rank: c.rank }
+          !revealHoleCard && i === 1 ? { hidden: true } : { suit: c.suit, rank: c.rank }
         ),
-        score: isEnded
+        score: revealHoleCard
           ? table.dealer.hand.getScore()
           : (dealerCards[0] ? dealerCards[0].getValue() : 0),
         holeCardTier: table.holeCardTier,

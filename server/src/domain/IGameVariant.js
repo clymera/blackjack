@@ -14,6 +14,14 @@ class IGameVariant {
   // Standard: 2 (one card per player, then a second round).
   getInitialPlayerCards() { return 2; }
 
+  // Number of hands each player starts the round with.
+  // Standard: 1. Blackjack Switch: 2.
+  getInitialHandCount() { return 1; }
+
+  // Return true if this variant has a switch phase between the deal and play.
+  // During the switch phase, players may swap second cards between their hands.
+  requiresSwitchPhase() { return false; }
+
   // Return true if double down is allowed given the player's current hand.
   // Standard: only on the initial two cards.
   canDoubleDown(hand) { return hand.getCards().length === 2; }
@@ -29,7 +37,9 @@ class IGameVariant {
 
   // Compute the outcome string for one player hand.
   // handStatus: PlayerStatus value; dealerBust: dealer.hand.isBust().
-  computeOutcome({ handStatus, playerScore, dealerScore, dealerBJ, dealerBust }) {
+  // switchHappened: true if this seat performed a card switch (used by Blackjack Switch).
+  // eslint-disable-next-line no-unused-vars
+  computeOutcome({ handStatus, playerScore, dealerScore, dealerBJ, dealerBust, switchHappened }) {
     if (handStatus === PlayerStatus.BLACKJACK) {
       return dealerBJ ? 'push' : 'blackjack';
     }
@@ -51,6 +61,11 @@ class IGameVariant {
   // Return true if a split hand should automatically stand after receiving its
   // second card (e.g. split aces in Down Under Blackjack). Default: never.
   autoStandAfterSplitCard(_hand) { return false; }
+
+  // Return true if a BJ hand should be auto-marked and skipped without player action
+  // when it becomes the active hand mid-play. Default: false (player may choose to stand on 21).
+  // Blackjack Switch uses this so switched-to-BJ hands are automatically advanced past.
+  autoPassBJHand(_hand) { return false; }
 
   // Return true if this double action qualifies as a "free double" (no chip deduction).
   // Default: never free.

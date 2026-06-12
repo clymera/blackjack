@@ -8,6 +8,7 @@ export function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet, onS
   const me = gameState?.players?.find(p => p.seat === localSeat) ?? gameState?.players?.[0];
   const balance = me?.chipBalance ?? 0;
   const betPlaced = (me?.currentBet ?? 0) > 0;
+  const isSwitch = gameState?.variant === 'blackjack-switch';
   const isSittingOut = me?.sittingOut ?? false;
   const others = gameState?.players?.filter(p => p.seat !== me?.seat) ?? [];
   const waitingFor = others.filter(p => p.currentBet === 0 && !p.sittingOut).map(p => p.name);
@@ -49,6 +50,11 @@ export function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet, onS
   return (
     <div style={{ padding: '1.5rem', maxWidth: '440px', margin: '3rem auto', textAlign: 'center' }}>
       <h2>Place Your Bet</h2>
+      {isSwitch && (
+        <p style={{ color: '#90caf9', fontSize: '0.85rem', marginBottom: '0.5rem' }}>
+          Blackjack Switch: your bet is placed on both hands (2×).
+        </p>
+      )}
       <p style={{ fontSize: '1.1rem' }}>
         Chips: <strong data-testid="chip-balance">{balance}</strong>
       </p>

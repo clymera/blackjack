@@ -6,7 +6,8 @@ export default function App() {
   const {
     screen, connected, gameState, roundResult, reshuffled, hint, localSeat, preRoundBalance,
     joinError, join, buyChips, placeBet, sitOut, hit, stand, doubleDown, split,
-    requestHint, newRound, leaveTable, tableInfo, tableInfoError, fetchTableInfo,
+    requestHint, switchCards, keepCards, requestSwitchHint, newRound, leaveTable,
+    tableInfo, tableInfoError, fetchTableInfo,
   } = useGameState();
 
   if (screen === 'lobby') {
@@ -38,6 +39,9 @@ export default function App() {
       onDoubleDown={doubleDown}
       onSplit={split}
       onHint={requestHint}
+      onSwitch={switchCards}
+      onKeep={keepCards}
+      onSwitchHint={requestSwitchHint}
       onNewRound={newRound}
       onLeave={leaveTable}
     />

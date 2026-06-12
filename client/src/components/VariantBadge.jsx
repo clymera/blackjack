@@ -3,6 +3,7 @@ const VARIANT_LABELS = {
   'double-down-madness': 'Double Down Madness',
   'down-under': 'Down Under',
   'free-bet': 'Free Bet',
+  'blackjack-switch': 'Blackjack Switch',
 };
 
 const DDM_RULES = [
@@ -36,11 +37,24 @@ const FREE_BET_RULES = [
   'Blackjack pays 3:2',
 ].join('\n');
 
+const SWITCH_RULES = [
+  'Two equal bets required each round',
+  'After deal: switch second cards between hands, or keep as dealt',
+  'Switching to blackjack counts as 21 (no bonus payout)',
+  'Dealer peeks on Ace or 10-value upcard',
+  'Dealer blackjack: all lose except natural player blackjack pushes',
+  'Dealer 22 → all hands push (natural player blackjack wins)',
+  'Blackjack pays even money (1:1)',
+  'Double on any two-card hand; double after split',
+  'Resplit up to 4 hands',
+].join('\n');
+
 const RULE_SUMMARIES = {
   'standard': 'Standard 6-deck blackjack\nDealer stands on soft 17\nDouble on 9–11\nBlackjack pays 3:2',
   'double-down-madness': DDM_RULES,
   'down-under': DOWN_UNDER_RULES,
   'free-bet': FREE_BET_RULES,
+  'blackjack-switch': SWITCH_RULES,
 };
 
 export function VariantBadge({ variant }) {

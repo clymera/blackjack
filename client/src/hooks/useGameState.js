@@ -62,15 +62,18 @@ export function useGameState() {
           setPreRoundBalance(null);
           preRoundSetRef.current = false;
         }
-        // Capture preRoundBalance only on the transition INTO PLAYING.
-        // Re-capturing on every update during the round is wrong: after a
-        // split, chipBalance drops by the split-bet but currentBet still
-        // reflects only bets[0], so repeated captures undercount the total
-        // wagered and inflate the displayed net gain.
-        if (gs.phase === 'PLAYING' && prevPhaseRef.current !== 'PLAYING') {
+        // Capture preRoundBalance on the transition INTO SWITCHING (for Blackjack Switch)
+        // or INTO PLAYING. Use total bets across all hands (switch has two equal bets).
+        // Re-capturing on every update during the round is wrong: after a split,
+        // chipBalance drops by the split-bet but currentBet reflects only bets[0].
+        const isFirstActivePhase =
+          (gs.phase === 'PLAYING' && prevPhaseRef.current !== 'PLAYING' && prevPhaseRef.current !== 'SWITCHING') ||
+          (gs.phase === 'SWITCHING' && prevPhaseRef.current !== 'SWITCHING');
+        if (isFirstActivePhase) {
           const me = gs.players?.find(p => p.seat === localSeatRef.current);
           if (me) {
-            setPreRoundBalance(me.chipBalance + me.currentBet);
+            const totalBet = me.hands?.reduce((s, h) => s + (h.bet ?? 0), 0) ?? me.currentBet;
+            setPreRoundBalance(me.chipBalance + totalBet);
             preRoundSetRef.current = true;
           }
         }
@@ -137,6 +140,9 @@ export function useGameState() {
     doubleDown: () => { setHint(null); sendMessage('DOUBLE_DOWN'); },
     split: () => { setHint(null); sendMessage('SPLIT'); },
     requestHint: () => sendMessage('HINT_REQUEST'),
+    switchCards: () => { setHint(null); sendMessage('SWITCH_CARDS'); },
+    keepCards: () => { setHint(null); sendMessage('KEEP_CARDS'); },
+    requestSwitchHint: () => sendMessage('SWITCH_HINT_REQUEST'),
     newRound: () => { setRoundResult(null); setHint(null); sendMessage('NEW_ROUND'); },
     leaveTable: () => window.location.reload(),
   };
