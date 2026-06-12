@@ -13,7 +13,7 @@ export function HintTooltip({ hint }) {
         fontSize: '0.85rem',
       }}
     >
-      💡 <strong>Basic Strategy:</strong> {hint.reasoning}
+      💡 <strong>{hint.label ?? 'Basic Strategy'}:</strong> {hint.reasoning}
     </div>
   );
 }

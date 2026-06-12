@@ -113,26 +113,283 @@ describe('BlackjackSwitchVariant.computeOutcome', () => {
   });
 });
 
-// ── BlackjackSwitchStrategyAdvisor ───────────────────────────────────────────
+// ── BlackjackSwitchStrategyAdvisor — play strategy ──────────────────────────
 
-describe('BlackjackSwitchStrategyAdvisor', () => {
+describe('BlackjackSwitchStrategyAdvisor play strategy', () => {
   const adv = new BlackjackSwitchStrategyAdvisor();
 
-  it('returns stand for hard 15 vs 7', () => {
-    const h = new Hand(); h.addCard(card('8')); h.addCard(card('7'));
-    expect(adv.getRecommendation(h, card('7'))).toBe('stand');
+  // Hard totals
+  it('hard 8 vs 2 → hit', () => {
+    const h = new Hand(); h.addCard(card('5')); h.addCard(card('3'));
+    expect(adv.getRecommendation(h, card('2'))).toBe('hit');
   });
-  it('returns stand for soft 18 vs 5', () => {
-    const h = new Hand(); h.addCard(card('A')); h.addCard(card('7'));
+  it('hard 9 vs 6 → double', () => {
+    const h = new Hand(); h.addCard(card('5')); h.addCard(card('4'));
+    expect(adv.getRecommendation(h, card('6'))).toBe('double');
+  });
+  it('hard 9 vs 7 → hit', () => {
+    const h = new Hand(); h.addCard(card('5')); h.addCard(card('4'));
+    expect(adv.getRecommendation(h, card('7'))).toBe('hit');
+  });
+  it('hard 10 vs 8 → double', () => {
+    const h = new Hand(); h.addCard(card('6')); h.addCard(card('4'));
+    expect(adv.getRecommendation(h, card('8'))).toBe('double');
+  });
+  it('hard 10 vs 9 → hit', () => {
+    const h = new Hand(); h.addCard(card('6')); h.addCard(card('4'));
+    expect(adv.getRecommendation(h, card('9'))).toBe('hit');
+  });
+  it('hard 11 vs A → hit', () => {
+    const h = new Hand(); h.addCard(card('7')); h.addCard(card('4'));
+    expect(adv.getRecommendation(h, card('A'))).toBe('hit');
+  });
+  it('hard 11 vs 9 → double', () => {
+    const h = new Hand(); h.addCard(card('7')); h.addCard(card('4'));
+    expect(adv.getRecommendation(h, card('9'))).toBe('double');
+  });
+  it('hard 12 vs 5 → stand', () => {
+    const h = new Hand(); h.addCard(card('7')); h.addCard(card('5'));
     expect(adv.getRecommendation(h, card('5'))).toBe('stand');
   });
-  it('returns stand for pair of 8s vs 9', () => {
-    const h = new Hand(); h.addCard(card('8')); h.addCard(card('8'));
-    expect(adv.getRecommendation(h, card('9'))).toBe('stand');
+  it('hard 12 vs 4 → hit', () => {
+    const h = new Hand(); h.addCard(card('7')); h.addCard(card('5'));
+    expect(adv.getRecommendation(h, card('4'))).toBe('hit');
   });
-  it('getActionLabel returns Stand', () => {
+  it('hard 13 vs 2 → hit', () => {
+    const h = new Hand(); h.addCard(card('7')); h.addCard(card('6'));
+    expect(adv.getRecommendation(h, card('2'))).toBe('hit');
+  });
+  it('hard 13 vs 3 → stand', () => {
+    const h = new Hand(); h.addCard(card('7')); h.addCard(card('6'));
+    expect(adv.getRecommendation(h, card('3'))).toBe('stand');
+  });
+  it('hard 15 vs 6 → stand', () => {
+    const h = new Hand(); h.addCard(card('8')); h.addCard(card('7'));
+    expect(adv.getRecommendation(h, card('6'))).toBe('stand');
+  });
+  it('hard 15 vs 7 → hit', () => {
+    const h = new Hand(); h.addCard(card('8')); h.addCard(card('7'));
+    expect(adv.getRecommendation(h, card('7'))).toBe('hit');
+  });
+  it('hard 17 vs A → stand', () => {
+    const h = new Hand(); h.addCard(card('9')); h.addCard(card('8'));
+    expect(adv.getRecommendation(h, card('A'))).toBe('stand');
+  });
+
+  // Soft totals
+  it('soft 13 vs A → hit', () => {
+    const h = new Hand(); h.addCard(card('A')); h.addCard(card('2'));
+    expect(adv.getRecommendation(h, card('A'))).toBe('hit');
+  });
+  it('soft 16 vs 6 → double', () => {
+    const h = new Hand(); h.addCard(card('A')); h.addCard(card('5'));
+    expect(adv.getRecommendation(h, card('6'))).toBe('double');
+  });
+  it('soft 17 vs 5 → double', () => {
+    const h = new Hand(); h.addCard(card('A')); h.addCard(card('6'));
+    expect(adv.getRecommendation(h, card('5'))).toBe('double');
+  });
+  it('soft 18 vs 5 → double (DS resolves to double on 2-card)', () => {
+    const h = new Hand(); h.addCard(card('A')); h.addCard(card('7'));
+    expect(adv.getRecommendation(h, card('5'))).toBe('double');
+  });
+  it('soft 18 vs 7 → stand', () => {
+    const h = new Hand(); h.addCard(card('A')); h.addCard(card('7'));
+    expect(adv.getRecommendation(h, card('7'))).toBe('stand');
+  });
+  it('soft 18 vs 9 → hit', () => {
+    const h = new Hand(); h.addCard(card('A')); h.addCard(card('7'));
+    expect(adv.getRecommendation(h, card('9'))).toBe('hit');
+  });
+  it('soft 19 vs 2 → stand', () => {
+    const h = new Hand(); h.addCard(card('A')); h.addCard(card('8'));
+    expect(adv.getRecommendation(h, card('2'))).toBe('stand');
+  });
+
+  // Pairs
+  it('pair 2s vs 5 → split', () => {
+    const h = new Hand(); h.addCard(card('2')); h.addCard(card('2'));
+    expect(adv.getRecommendation(h, card('5'))).toBe('split');
+  });
+  it('pair 2s vs 4 → hit', () => {
+    const h = new Hand(); h.addCard(card('2')); h.addCard(card('2'));
+    expect(adv.getRecommendation(h, card('4'))).toBe('hit');
+  });
+  it('pair 4s vs A → hit', () => {
+    const h = new Hand(); h.addCard(card('4')); h.addCard(card('4'));
+    expect(adv.getRecommendation(h, card('A'))).toBe('hit');
+  });
+  it('pair 5s vs 7 → double', () => {
+    const h = new Hand(); h.addCard(card('5')); h.addCard(card('5'));
+    expect(adv.getRecommendation(h, card('7'))).toBe('double');
+  });
+  it('pair 6s vs 4 → split', () => {
+    const h = new Hand(); h.addCard(card('6')); h.addCard(card('6'));
+    expect(adv.getRecommendation(h, card('4'))).toBe('split');
+  });
+  it('pair 6s vs 7 → hit', () => {
+    const h = new Hand(); h.addCard(card('6')); h.addCard(card('6'));
+    expect(adv.getRecommendation(h, card('7'))).toBe('hit');
+  });
+  it('pair 7s vs 2 → stand', () => {
+    const h = new Hand(); h.addCard(card('7')); h.addCard(card('7'));
+    expect(adv.getRecommendation(h, card('2'))).toBe('stand');
+  });
+  it('pair 7s vs 3 → split', () => {
+    const h = new Hand(); h.addCard(card('7')); h.addCard(card('7'));
+    expect(adv.getRecommendation(h, card('3'))).toBe('split');
+  });
+  it('pair 8s vs 9 → split', () => {
+    const h = new Hand(); h.addCard(card('8')); h.addCard(card('8'));
+    expect(adv.getRecommendation(h, card('9'))).toBe('split');
+  });
+  it('pair 8s vs K → hit', () => {
+    const h = new Hand(); h.addCard(card('8')); h.addCard(card('8'));
+    expect(adv.getRecommendation(h, card('K'))).toBe('hit');
+  });
+  it('pair 9s vs 8 → split', () => {
+    const h = new Hand(); h.addCard(card('9')); h.addCard(card('9'));
+    expect(adv.getRecommendation(h, card('8'))).toBe('split');
+  });
+  it('pair 9s vs 7 → stand', () => {
+    const h = new Hand(); h.addCard(card('9')); h.addCard(card('9'));
+    expect(adv.getRecommendation(h, card('7'))).toBe('stand');
+  });
+  it('pair As vs 2 → split', () => {
+    const h = new Hand(); h.addCard(card('A')); h.addCard(card('A'));
+    expect(adv.getRecommendation(h, card('2'))).toBe('split');
+  });
+  it('pair 10s vs 6 → stand', () => {
+    const h = new Hand(); h.addCard(card('10')); h.addCard(card('10'));
+    expect(adv.getRecommendation(h, card('6'))).toBe('stand');
+  });
+
+  // getActionLabel
+  it('getActionLabel: hard 16 vs A → Hit', () => {
     const h = new Hand(); h.addCard(card('K')); h.addCard(card('6'));
-    expect(adv.getActionLabel(h, card('A'))).toBe('Stand');
+    expect(adv.getActionLabel(h, card('A'))).toBe('Hit');
+  });
+  it('getActionLabel: hard 11 vs 5 → Double (or Hit)', () => {
+    const h = new Hand(); h.addCard(card('7')); h.addCard(card('4'));
+    expect(adv.getActionLabel(h, card('5'))).toBe('Double (or Hit)');
+  });
+  it('getActionLabel: DS on 2-card soft 18 vs 5 → Double (or Stand)', () => {
+    const h = new Hand(); h.addCard(card('A')); h.addCard(card('7'));
+    expect(adv.getActionLabel(h, card('5'))).toBe('Double (or Stand)');
+  });
+  it('getActionLabel: DS on 3-card soft 18 vs 5 → Stand', () => {
+    const h = new Hand(); h.addCard(card('A')); h.addCard(card('4')); h.addCard(card('3'));
+    expect(adv.getActionLabel(h, card('5'))).toBe('Stand');
+  });
+});
+
+// ── BlackjackSwitchStrategyAdvisor — getSwitchRecommendation ────────────────
+
+describe('BlackjackSwitchStrategyAdvisor.getSwitchRecommendation', () => {
+  const adv = new BlackjackSwitchStrategyAdvisor();
+
+  function makeHand(r0, r1) {
+    const h = new Hand(); h.addCard(card(r0)); h.addCard(card(r1)); return h;
+  }
+
+  it('recommends keep when original sum exceeds switched sum (11+16 vs 15+12)', () => {
+    // hand0: A+5=soft 16 (value=1 for any dealer), hand1: K+3=13 (value=0 vs dealer 7)
+    // switched: hand0=A+3=soft 14 (value=1), hand1=K+5=15 (value=0 vs dealer 7)
+    // keep=1+0=1, switch=1+0=1 → tie, no preference
+    // Let's try a clearer case:
+    // hand0: 9+2=11 (value=2 vs any), hand1: K+6=16 (value=0 vs any 12-17)
+    // keep: 2+0=2
+    // switched: hand0=9+6=15 (value=0), hand1=K+2=12 (value=0)
+    // switch sum=0 → keep wins (2>0)
+    const h0 = makeHand('9', '2');
+    const h1 = makeHand('K', '6');
+    const { action, reasoning } = adv.getSwitchRecommendation(h0, h1, card('5'));
+    expect(action).toBe('keep');
+    expect(reasoning).toContain('Keep');
+  });
+
+  it('recommends keep when original hands are stronger', () => {
+    // hand0: A+9=soft 20 (value = SV_20[dealer5=idx3]=2), hand1: K+7=17 (value=0, hard 17)
+    // keep: 2+0=2
+    // switched: hand0=A+7=soft 18, hand1=K+9=19
+    // SV_18[idx3]=1, SV_19[idx3]=1 → switch=1+1=2
+    // keep=2 == switch=2 → no preference
+    // Try: hand0: A+9=soft 20 vs dealer 7 (SV_20[idx5]=3), hand1: K+K=20 (10s fall through to hard 20=SV_20[idx5]=3)
+    // keep: 3+3=6, switched: A+K=BJ(21)=3, K+9=19 (SV_19[5]=3) → switch=3+3=6, tie
+    // Try easier: hand0: A+A=pair aces (SV_PA=2), hand1: 8+2=10 (value=2)
+    // keep: 2+2=4
+    // switched: hand0=A+2=soft 13 (value=1), hand1=8+A=soft 19 (value=SV_19[di]=...)
+    // vs dealer 6 (idx4): SV_19[4]=1. switch=1+1=2 < 4 → keep wins
+    const h0 = makeHand('A', 'A');
+    const h1 = makeHand('8', '2');
+    const { action, reasoning } = adv.getSwitchRecommendation(h0, h1, card('6'));
+    expect(action).toBe('keep');
+    expect(reasoning).toContain('Keep cards.');
+  });
+
+  it('recommends switch when switched is better', () => {
+    // hand0: 8+6=14 (hard 14 vs dealer 7 → value=0), hand1: 9+A=soft 20 (SV_20[idx5]=3)
+    // keep: 0+3=3
+    // switched: hand0=8+A=soft 19 (SV_19[5]=3), hand1=9+6=15 (value=0)
+    // switch=3+0=3 → tie, not useful. Let me try:
+    // hand0: K+5=15 (hard 15 vs A → value=0), hand1: 9+6=15 (hard 15 → value=0)
+    // keep: 0+0=0
+    // switched: hand0=K+6=16 (value=0), hand1=9+5=14 (value=0) → still tie
+    // Try: hand0: 5+4=9 (value=1 vs any), hand1: K+2=12 (value=0 vs any)
+    // keep: 1+0=1
+    // switched: hand0=5+2=7 (value=1), hand1=K+4=14 (value=0 since hard 12-17=0)
+    // switch=1+0=1 → tie again
+    // Try: hand0: K+3=13 (value=0), hand1: A+6=soft 17 (value=1, soft 13-17)
+    // keep: 0+1=1
+    // switched: hand0=K+6=16 (value=0), hand1=A+3=soft 14 (value=1)
+    // switch=0+1=1 → tie
+    // Try: hand0: 6+5=11 (value=2), hand1: 8+K=18 (SV_18 vs dealer 7/idx5=2)
+    // keep: 2+2=4
+    // switched: hand0=6+K=16 (value=0), hand1=8+5=13 (value=0)
+    // switch=0+0=0 < 4 → keep wins. Not what we want.
+    // Try a clear switch case:
+    // hand0: K+8=18 vs dealer 7 (SV_18[5]=2), hand1: A+9=soft 20 vs dealer 7 (SV_20[5]=3)
+    // keep: 2+3=5
+    // switched: hand0=K+9=19 (SV_19[5]=3), hand1=A+8=soft 19 (SV_19[5]=3)
+    // switch=3+3=6 > 5 → switch wins!
+    const h0 = makeHand('K', '8');
+    const h1 = makeHand('A', '9');
+    const { action, reasoning } = adv.getSwitchRecommendation(h0, h1, card('7'));
+    expect(action).toBe('switch');
+    expect(reasoning).toContain('Switch cards.');
+  });
+
+  it('returns no preference when totals are equal', () => {
+    // hand0: 9+2=11 (value=2), hand1: 10+A=BJ(21) (score=21, value=3)
+    // keep: 2+3=5
+    // switched: hand0=9+A=soft 20 (SV_20[idx]=...), hand1=10+2=12 (value=0)
+    // vs dealer 5 (idx3): SV_20[3]=2. switch=2+0=2 ≠ 5. Nope.
+    // Try equal sums:
+    // hand0: 8+2=10 (value=2 vs any), hand1: 9+3=12 (value=0 vs any)
+    // keep: 2+0=2
+    // switched: hand0=8+3=11 (value=2), hand1=9+2=11 (value=2) → switch=2+2=4 ≠ 2
+    // Try: hand0: 9+2=11 (2), hand1: A+7=soft18 vs dealer 6 (SV_18[4]=1)
+    // keep: 2+1=3
+    // switched: hand0=9+7=16 (0), hand1=A+2=soft13 (1) → switch=0+1=1 < 3, keep wins
+    // Equal case: hand0: 4+5=9 (value=1), hand1: 6+3=9 (value=1)
+    // keep: 1+1=2
+    // switched: hand0=4+3=7 (value=1), hand1=6+5=11 (value=2) → switch=1+2=3 ≠ 2
+    // Try: hand0: 5+3=8 (1), hand1: 4+6=10 (2)
+    // keep: 1+2=3
+    // switched: hand0=5+6=11 (2), hand1=4+3=7 (1) → switch=2+1=3 → equal!
+    const h0 = makeHand('5', '3');
+    const h1 = makeHand('4', '6');
+    const { action, reasoning } = adv.getSwitchRecommendation(h0, h1, card('2'));
+    expect(action).toBe(null);
+    expect(reasoning).toContain('No preference');
+  });
+
+  it('includes hand descriptions and sums in reasoning', () => {
+    const h0 = makeHand('K', '8');
+    const h1 = makeHand('A', '9');
+    const { reasoning } = adv.getSwitchRecommendation(h0, h1, card('7'));
+    expect(reasoning).toMatch(/Keep:.*Switch:/);
+    expect(reasoning).toMatch(/=\s*\d+\./);
   });
 });
 

@@ -394,8 +394,20 @@ class WebSocketServer {
     if (table.phase !== TablePhase.SWITCHING) {
       return this._tm.sendError(socket, 'Switch hint only available during the switching phase.');
     }
-    // Placeholder — switch strategy to be added in a future update.
-    this._tm.send(socket, 'HINT_RESPONSE', { action: null, reasoning: 'Switch strategy coming soon.' });
+    const player = table.getPlayer(seat);
+    if (!player || player.hands.length < 2) {
+      return this._tm.sendError(socket, 'Player does not have two hands.');
+    }
+    const dealerUpCard = table.dealer.hand.getCards()[0];
+    if (!dealerUpCard) {
+      return this._tm.send(socket, 'HINT_RESPONSE', { action: null, reasoning: 'No dealer card visible.', label: 'Switch Hint' });
+    }
+    const advisor = table.variant.getAdvisor(table.holeCardTier);
+    if (!advisor || typeof advisor.getSwitchRecommendation !== 'function') {
+      return this._tm.send(socket, 'HINT_RESPONSE', { action: null, reasoning: 'Switch strategy not available.', label: 'Switch Hint' });
+    }
+    const { action, reasoning } = advisor.getSwitchRecommendation(player.hands[0], player.hands[1], dealerUpCard);
+    this._tm.send(socket, 'HINT_RESPONSE', { action, reasoning, label: 'Switch Hint' });
   }
 
   // ── round lifecycle ───────────────────────────────────────────────────────────
