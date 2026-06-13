@@ -1,6 +1,9 @@
 
-export function ShoeStatus({ cardsRemaining, totalCards, reshuffled }) {
+export function ShoeStatus({ cardsRemaining, totalCards, reshuffled, runningCount, trueCount }) {
   const pct = totalCards > 0 ? (cardsRemaining / totalCards) * 100 : 100;
+
+  const hasCount = runningCount != null && trueCount != null;
+  const countColor = runningCount > 0 ? '#4caf50' : runningCount < 0 ? '#f44336' : '#aaa';
 
   return (
     <div style={{ fontSize: '0.8rem', color: '#aaa', marginTop: '1rem' }}>
@@ -16,6 +19,17 @@ export function ShoeStatus({ cardsRemaining, totalCards, reshuffled }) {
           }}
         />
       </div>
+      {hasCount && (
+        <div style={{ marginTop: '0.4rem' }}>
+          <span style={{ color: countColor, fontWeight: 'bold' }}>
+            RC: {runningCount > 0 ? `+${runningCount}` : runningCount}
+          </span>
+          <span style={{ marginLeft: '0.75rem', color: countColor, fontWeight: 'bold' }}>
+            TC: {trueCount > 0 ? `+${trueCount}` : trueCount}
+          </span>
+          <span style={{ marginLeft: '0.5rem', color: '#666', fontSize: '0.75rem' }}>Hi-Lo</span>
+        </div>
+      )}
       {reshuffled && (
         <span style={{ color: '#fa0', fontWeight: 'bold' }}>Shoe reshuffled!</span>
       )}

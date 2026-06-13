@@ -245,6 +245,8 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
           cardsRemaining={shoeInfo.cardsRemaining}
           totalCards={shoeInfo.totalCards}
           reshuffled={reshuffled}
+          runningCount={shoeInfo.runningCount}
+          trueCount={shoeInfo.trueCount}
         />
       </div>
 
