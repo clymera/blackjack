@@ -1,4 +1,5 @@
 const { Deck } = require('./Deck');
+const { HiLoCounter } = require('./HiLoCounter');
 
 class Shoe {
   constructor(numDecks = 6, reshuffleThreshold = 0.75) {
@@ -8,6 +9,7 @@ class Shoe {
     this._cards = [];
     this._discardPile = [];
     this._dealtCount = 0;
+    this._counter = new HiLoCounter();
     this._buildShoe();
     this.shuffle();
   }
@@ -26,12 +28,15 @@ class Shoe {
       [this._cards[i], this._cards[j]] = [this._cards[j], this._cards[i]];
     }
     this._dealtCount = 0;
+    this._counter.reset();
   }
 
   deal() {
     if (this._cards.length === 0) throw new Error('Shoe is empty');
     this._dealtCount++;
-    return this._cards.pop();
+    const card = this._cards.pop();
+    this._counter.countCard(card);
+    return card;
   }
 
   returnCards(cards) {
@@ -60,6 +65,15 @@ class Shoe {
 
   reshuffleThreshold() {
     return this._reshuffleThreshold;
+  }
+
+  runningCount() {
+    return this._counter.runningCount;
+  }
+
+  trueCount() {
+    const decksRemaining = this._cards.length / 52;
+    return this._counter.trueCount(decksRemaining);
   }
 }
 

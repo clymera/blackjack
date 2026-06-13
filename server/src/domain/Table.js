@@ -348,6 +348,7 @@ class Table {
   }
 
   // Reset to WAITING from any phase when all players have left.
+  // Reshuffles the shoe so the next session starts with a fresh count.
   resetToWaiting() {
     this._phase = TablePhase.WAITING;
     this._activeSeat = null;
@@ -357,6 +358,7 @@ class Table {
     this._switchDecided = {};
     this._switchHappened = {};
     this._switchLog = {};
+    this._shoe.shuffle();
   }
 
   // ── availability flags ───────────────────────────────────────────────────────

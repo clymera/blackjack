@@ -4,6 +4,7 @@ import { TableCard } from './TableCard';
 export function LobbyScreen({ tableInfo, tableInfoError, connected, joinError, onJoin, onRefresh }) {
   const [name, setName] = useState('');
   const [selectedVariant, setSelectedVariant] = useState('');
+  const [showCardCount, setShowCardCount] = useState(false);
 
   const tableIsEmpty = tableInfo?.phase === 'WAITING' && tableInfo?.playerCount === 0;
   const canPickVariant = tableIsEmpty;
@@ -15,7 +16,7 @@ export function LobbyScreen({ tableInfo, tableInfoError, connected, joinError, o
   function handleJoin(e) {
     e.preventDefault();
     if (!name.trim()) return;
-    onJoin(name.trim(), canPickVariant ? effectiveVariant : undefined);
+    onJoin(name.trim(), canPickVariant ? effectiveVariant : undefined, showCardCount);
   }
 
   const inputStyle = {
@@ -71,6 +72,17 @@ export function LobbyScreen({ tableInfo, tableInfoError, connected, joinError, o
             autoFocus
             style={inputStyle}
           />
+        </div>
+
+        <div style={{ marginBottom: '1rem' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', cursor: 'pointer', color: '#ccc', fontSize: '0.9rem' }}>
+            <input
+              type="checkbox"
+              checked={showCardCount}
+              onChange={e => setShowCardCount(e.target.checked)}
+            />
+            Show Hi-Lo card counting
+          </label>
         </div>
 
         {joinError && (

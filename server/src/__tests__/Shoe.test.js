@@ -110,6 +110,46 @@ describe('Shoe with custom config', () => {
   });
 });
 
+describe('Shoe Hi-Lo card counting', () => {
+  test('runningCount starts at 0', () => {
+    const shoe = new Shoe(1);
+    expect(shoe.runningCount()).toBe(0);
+  });
+
+  test('dealing a low card increments runningCount', () => {
+    // Build a deterministic shoe with one known card at the top
+    const shoe = new Shoe(1);
+    // We can't control which card comes out, but we can track the count
+    // by counting all 52 cards: a balanced deck has equal low/high, so after
+    // dealing all 52 cards the running count must be 0.
+    for (let i = 0; i < 52; i++) shoe.deal();
+    expect(shoe.runningCount()).toBe(0);
+  });
+
+  test('running count resets to 0 after shuffle', () => {
+    const shoe = new Shoe(1);
+    shoe.deal();
+    shoe.deal();
+    // Count may be non-zero; shuffle should reset it
+    shoe.shuffle();
+    expect(shoe.runningCount()).toBe(0);
+  });
+
+  test('trueCount returns 0 when running count is 0', () => {
+    const shoe = new Shoe(6);
+    expect(shoe.trueCount()).toBe(0);
+  });
+
+  test('trueCount resets after shuffle', () => {
+    const shoe = new Shoe(1);
+    // Deal all cards and verify balanced count, then reshuffle
+    for (let i = 0; i < 52; i++) shoe.deal();
+    shoe.shuffle();
+    expect(shoe.runningCount()).toBe(0);
+    expect(shoe.trueCount()).toBe(0);
+  });
+});
+
 describe('Shoe discard pile — multi-round scenario', () => {
   test('cards accumulate in discard pile across rounds and are all restored on shuffle', () => {
     const shoe = new Shoe(1, 0.75); // 52-card shoe

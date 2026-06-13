@@ -602,6 +602,8 @@ class WebSocketServer {
       cardsRemaining: shoe.cardsRemaining(),
       numDecks: shoe.numDecks(),
       reshuffleThreshold: shoe.reshuffleThreshold(),
+      runningCount: shoe.runningCount(),
+      trueCount: shoe.trueCount(),
     };
   }
 
