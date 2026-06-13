@@ -128,34 +128,11 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
     );
   }
 
-  if (gameState.phase === 'BETTING') {
-    return (
-      <div style={{ display: 'flex', gap: '1.5rem', padding: '1rem', maxWidth: '960px', margin: '0 auto' }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <BettingPanel
-            key="betting"
-            gameState={gameState}
-            localSeat={localSeat}
-            onBuyChips={onBuyChips}
-            onPlaceBet={onPlaceBet}
-            onSitOut={onSitOut}
-            onLeave={onLeave}
-          />
-          <ChatWindow messages={chatMessages ?? []} localSeat={localSeat} onSend={onSendChat} />
-        </div>
-        <Leaderboard
-          players={gameState.players}
-          activeSeat={gameState.activeSeat}
-          localSeat={localSeat}
-          phase="BETTING"
-        />
-      </div>
-    );
-  }
-
   const { players, dealer, phase, shoeInfo, activeSeat, canDoubleDown, canAffordDouble, isFreeDouble, canSplit, canAffordSplit, isFreeSplit, switchDecisions, variant } = gameState;
-  const isRoundOver = phase === 'ROUND_RESULT';
-  const isPlayerTurn = phase === 'PLAYING' && activeSeat === localSeat;
+
+  const isBetting     = phase === 'BETTING';
+  const isRoundOver   = phase === 'ROUND_RESULT';
+  const isPlayerTurn  = phase === 'PLAYING' && activeSeat === localSeat;
   const isSwitchPhase = phase === 'SWITCHING';
   const hasDecidedSwitch = isSwitchPhase && switchDecisions?.[localSeat] === true;
   const myResult = roundResult?.outcomes?.find(o => o.seat === localSeat)
@@ -187,81 +164,96 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
 
       {showOutOfChips && <OutOfChipsModal onBuyChips={onBuyChips} onLeave={onLeave} />}
 
-      {/* ── main table area ── */}
+      {/* ── main area: switches between betting and table ── */}
       <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.5rem', flexWrap: 'wrap' }}>
-          <h2 style={{ margin: 0 }}>Blackjack</h2>
-          <VariantBadge variant={variant} />
-          {me && <ChipDisplay balance={me.chipBalance} prevBalance={isRoundOver ? preRoundBalance : null} />}
-        </div>
+        {isBetting ? (
+          <BettingPanel
+            key="betting"
+            gameState={gameState}
+            localSeat={localSeat}
+            onBuyChips={onBuyChips}
+            onPlaceBet={onPlaceBet}
+            onSitOut={onSitOut}
+            onLeave={onLeave}
+          />
+        ) : (
+          <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '0.5rem', flexWrap: 'wrap' }}>
+              <h2 style={{ margin: 0 }}>Blackjack</h2>
+              <VariantBadge variant={variant} />
+              {me && <ChipDisplay balance={me.chipBalance} prevBalance={isRoundOver ? preRoundBalance : null} />}
+            </div>
 
-        {/* Dealer */}
-        <div style={{ marginBottom: '1.5rem' }}>
-          <DealerArea dealer={dealer} />
-        </div>
+            <div style={{ marginBottom: '1.5rem' }}>
+              <DealerArea dealer={dealer} />
+            </div>
 
-        {/* All player seats */}
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
-          {displayPlayers.map(p => (
-            <PlayerSeat
-              key={p.seat}
-              player={p}
-              isActive={p.seat === activeSeat}
-              isLocal={p.seat === localSeat}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
+              {displayPlayers.map(p => (
+                <PlayerSeat
+                  key={p.seat}
+                  player={p}
+                  isActive={p.seat === activeSeat}
+                  isLocal={p.seat === localSeat}
+                />
+              ))}
+            </div>
+
+            <ResultBanner
+              myResult={myResult}
+              dealerScore={roundResult?.dealerScore}
+              playerName={me?.name}
+              preRoundBalance={preRoundBalance}
             />
-          ))}
-        </div>
 
-        <ResultBanner
-          myResult={myResult}
-          dealerScore={roundResult?.dealerScore}
-          playerName={me?.name}
-          preRoundBalance={preRoundBalance}
-        />
+            <HintTooltip hint={hint} />
 
-        <HintTooltip hint={hint} />
+            <ActionBar
+              isPlayerTurn={isPlayerTurn}
+              canDoubleDown={isPlayerTurn && canDoubleDown}
+              canAffordDouble={isPlayerTurn && (canAffordDouble ?? canDoubleDown)}
+              isFreeDouble={isPlayerTurn && (isFreeDouble ?? false)}
+              canSplit={isPlayerTurn && canSplit}
+              canAffordSplit={isPlayerTurn && (canAffordSplit ?? canSplit)}
+              isFreeSplit={isPlayerTurn && (isFreeSplit ?? false)}
+              isSwitchPhase={isSwitchPhase}
+              hasDecidedSwitch={hasDecidedSwitch}
+              onHit={onHit}
+              onStand={onStand}
+              onDoubleDown={onDoubleDown}
+              onSplit={onSplit}
+              onHint={onHint}
+              onSwitch={onSwitch}
+              onKeep={onKeep}
+              onSwitchHint={onSwitchHint}
+              onNewRound={onNewRound}
+              showNewRound={isRoundOver}
+            />
 
-        <ActionBar
-          isPlayerTurn={isPlayerTurn}
-          canDoubleDown={isPlayerTurn && canDoubleDown}
-          canAffordDouble={isPlayerTurn && (canAffordDouble ?? canDoubleDown)}
-          isFreeDouble={isPlayerTurn && (isFreeDouble ?? false)}
-          canSplit={isPlayerTurn && canSplit}
-          canAffordSplit={isPlayerTurn && (canAffordSplit ?? canSplit)}
-          isFreeSplit={isPlayerTurn && (isFreeSplit ?? false)}
-          isSwitchPhase={isSwitchPhase}
-          hasDecidedSwitch={hasDecidedSwitch}
-          onHit={onHit}
-          onStand={onStand}
-          onDoubleDown={onDoubleDown}
-          onSplit={onSplit}
-          onHint={onHint}
-          onSwitch={onSwitch}
-          onKeep={onKeep}
-          onSwitchHint={onSwitchHint}
-          onNewRound={onNewRound}
-          showNewRound={isRoundOver}
-        />
+            <ShoeStatus
+              cardsRemaining={shoeInfo.cardsRemaining}
+              totalCards={shoeInfo.totalCards}
+              reshuffled={reshuffled}
+              runningCount={shoeInfo.runningCount}
+              trueCount={shoeInfo.trueCount}
+              showCardCount={showCardCount}
+            />
+          </>
+        )}
+      </div>
 
-        <ShoeStatus
-          cardsRemaining={shoeInfo.cardsRemaining}
-          totalCards={shoeInfo.totalCards}
-          reshuffled={reshuffled}
-          runningCount={shoeInfo.runningCount}
-          trueCount={shoeInfo.trueCount}
-          showCardCount={showCardCount}
+      {/* ── persistent sidebar: leaderboard + chat stay mounted across phases ── */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', flexShrink: 0 }}>
+        <Leaderboard
+          players={displayPlayers}
+          activeSeat={activeSeat}
+          localSeat={localSeat}
+          phase={phase}
+          roundResult={roundResult}
         />
         <ChatWindow messages={chatMessages ?? []} localSeat={localSeat} onSend={onSendChat} />
       </div>
 
-      {/* ── leaderboard sidebar ── */}
-      <Leaderboard
-        players={displayPlayers}
-        activeSeat={activeSeat}
-        localSeat={localSeat}
-        phase={phase}
-        roundResult={roundResult}
-      />
     </div>
   );
 }
