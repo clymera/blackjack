@@ -1,8 +1,11 @@
+import { useState } from 'react';
 import { useGameState } from './hooks/useGameState';
 import { LobbyScreen } from './components/LobbyScreen';
 import { GameTable } from './components/GameTable';
 
 export default function App() {
+  const [showCardCount, setShowCardCount] = useState(false);
+
   const {
     screen, connected, gameState, roundResult, reshuffled, hint, localSeat, preRoundBalance,
     joinError, join, buyChips, placeBet, sitOut, hit, stand, doubleDown, split,
@@ -10,13 +13,18 @@ export default function App() {
     tableInfo, tableInfoError, fetchTableInfo,
   } = useGameState();
 
+  function handleJoin(name, variant, showCount) {
+    setShowCardCount(!!showCount);
+    join(name, variant);
+  }
+
   if (screen === 'lobby') {
     return (
       <LobbyScreen
         tableInfo={tableInfo}
         tableInfoError={tableInfoError}
         connected={connected}
-        onJoin={join}
+        onJoin={handleJoin}
         onRefresh={fetchTableInfo}
         joinError={joinError}
       />
@@ -31,6 +39,7 @@ export default function App() {
       hint={hint}
       localSeat={localSeat}
       preRoundBalance={preRoundBalance}
+      showCardCount={showCardCount}
       onBuyChips={buyChips}
       onPlaceBet={placeBet}
       onSitOut={sitOut}

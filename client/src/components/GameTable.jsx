@@ -117,7 +117,7 @@ export function ResultBanner({ myResult, dealerScore, playerName, preRoundBalanc
 
 // ── Main GameTable ────────────────────────────────────────────────────────────
 
-export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat, preRoundBalance, onBuyChips, onPlaceBet, onSitOut, onHit, onStand, onDoubleDown, onSplit, onHint, onSwitch, onKeep, onSwitchHint, onNewRound, onLeave }) {
+export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat, preRoundBalance, showCardCount, onBuyChips, onPlaceBet, onSitOut, onHit, onStand, onDoubleDown, onSplit, onHint, onSwitch, onKeep, onSwitchHint, onNewRound, onLeave }) {
   if (!gameState || gameState.phase === 'WAITING') {
     return (
       <div style={{ padding: '1.5rem', maxWidth: '400px', margin: '3rem auto', textAlign: 'center' }}>
@@ -247,6 +247,7 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
           reshuffled={reshuffled}
           runningCount={shoeInfo.runningCount}
           trueCount={shoeInfo.trueCount}
+          showCardCount={showCardCount}
         />
       </div>
 
