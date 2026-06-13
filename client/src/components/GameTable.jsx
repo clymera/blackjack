@@ -9,6 +9,7 @@ import { ChipDisplay } from './ChipDisplay';
 import { Leaderboard } from './Leaderboard';
 import { VariantBadge } from './VariantBadge';
 import { BetDisplay } from './BetDisplay';
+import { ChatWindow } from './ChatWindow';
 
 // ── Out of chips modal ────────────────────────────────────────────────────────
 
@@ -117,7 +118,7 @@ export function ResultBanner({ myResult, dealerScore, playerName, preRoundBalanc
 
 // ── Main GameTable ────────────────────────────────────────────────────────────
 
-export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat, preRoundBalance, showCardCount, onBuyChips, onPlaceBet, onSitOut, onHit, onStand, onDoubleDown, onSplit, onHint, onSwitch, onKeep, onSwitchHint, onNewRound, onLeave }) {
+export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat, preRoundBalance, showCardCount, chatMessages, onSendChat, onBuyChips, onPlaceBet, onSitOut, onHit, onStand, onDoubleDown, onSplit, onHint, onSwitch, onKeep, onSwitchHint, onNewRound, onLeave }) {
   if (!gameState || gameState.phase === 'WAITING') {
     return (
       <div style={{ padding: '1.5rem', maxWidth: '400px', margin: '3rem auto', textAlign: 'center' }}>
@@ -140,6 +141,7 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
             onSitOut={onSitOut}
             onLeave={onLeave}
           />
+          <ChatWindow messages={chatMessages ?? []} localSeat={localSeat} onSend={onSendChat} />
         </div>
         <Leaderboard
           players={gameState.players}
@@ -249,6 +251,7 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
           trueCount={shoeInfo.trueCount}
           showCardCount={showCardCount}
         />
+        <ChatWindow messages={chatMessages ?? []} localSeat={localSeat} onSend={onSendChat} />
       </div>
 
       {/* ── leaderboard sidebar ── */}

@@ -10,12 +10,15 @@ const { registry } = require('./domain/VariantRegistry');
 const VALID_BUY_AMOUNTS = [100, 500, 1000];
 const BUY_CHIPS_VALID_PHASES = [TablePhase.WAITING, TablePhase.BETTING, TablePhase.ROUND_RESULT];
 const HEARTBEAT_INTERVAL = 30000;
+const MAX_CHAT_HISTORY = 20;
+const MAX_CHAT_MESSAGE_LENGTH = 200;
 
 class WebSocketServer {
   constructor({ httpServer, tableManager }) {
     this._tm = tableManager;
     this._advisor = new BasicStrategyAdvisor();
     this._betting = new BettingService();
+    this._chatHistory = [];
     this._wss = new ws.WebSocketServer({ server: httpServer });
     this._wss.on('connection', (socket) => this._onConnection(socket));
 
@@ -69,6 +72,7 @@ class WebSocketServer {
     case 'SWITCH_CARDS':        return this._handleSwitchCards(socket);
     case 'KEEP_CARDS':          return this._handleKeepCards(socket);
     case 'SWITCH_HINT_REQUEST': return this._handleSwitchHintRequest(socket);
+    case 'CHAT':                return this._handleChat(socket, payload);
     default:
       return this._tm.sendError(socket, `Unknown event: "${msg.event}".`);
     }
@@ -126,6 +130,7 @@ class WebSocketServer {
       name: player.name,
       players: this._serializePlayers(),
       shoeInfo: this._shoeInfo(),
+      chatHistory: [...this._chatHistory],
     });
 
     this._tm.broadcastExcept(socket, 'PLAYER_JOINED', { seat, name: player.name });
@@ -408,6 +413,24 @@ class WebSocketServer {
     }
     const { action, reasoning } = advisor.getSwitchRecommendation(player.hands[0], player.hands[1], dealerUpCard);
     this._tm.send(socket, 'HINT_RESPONSE', { action, reasoning, label: 'Switch Hint' });
+  }
+
+  _handleChat(socket, { message }) {
+    const seat = this._tm.getSeat(socket);
+    if (seat === null) return this._tm.sendError(socket, 'Not in a game. Send JOIN first.');
+
+    if (!message || typeof message !== 'string' || !message.trim()) {
+      return this._tm.sendError(socket, 'Chat message cannot be empty.');
+    }
+
+    const text = message.trim().slice(0, MAX_CHAT_MESSAGE_LENGTH);
+    const player = this._tm.table.getPlayer(seat);
+    const entry = { seat, name: player.name, message: text, timestamp: Date.now() };
+
+    this._chatHistory.push(entry);
+    if (this._chatHistory.length > MAX_CHAT_HISTORY) this._chatHistory.shift();
+
+    this._tm.broadcast('CHAT_MESSAGE', entry);
   }
 
   // ── round lifecycle ───────────────────────────────────────────────────────────
