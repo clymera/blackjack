@@ -247,3 +247,37 @@ describe('Table — phase guards', () => {
     expect(() => table.newRound()).toThrow();
   });
 });
+
+describe('Table — resetToWaiting reshuffles shoe', () => {
+  test('resetToWaiting calls shuffle() on the shoe', () => {
+    let shuffleCalled = false;
+    const shoe = {
+      ...makeShoe([c('K'), c('7'), c('8'), c('9'), c('K', 'diamonds')]),
+      shuffle() { shuffleCalled = true; },
+    };
+    const table = new Table({ shoe, ruleSet: new GameRuleSet() });
+    // Force a non-WAITING phase so resetToWaiting is meaningful
+    table.addPlayer(new Player('P1'));
+    table.startBetting();
+
+    table.resetToWaiting();
+
+    expect(shuffleCalled).toBe(true);
+  });
+
+  test('resetToWaiting resets Hi-Lo running count via shoe reshuffle', () => {
+    const { Shoe } = require('../domain/Shoe');
+    const realShoe = new Shoe(1);
+    const table = new Table({ shoe: realShoe, ruleSet: new GameRuleSet() });
+
+    // Deal a few cards to accumulate a non-zero running count
+    realShoe.deal();
+    realShoe.deal();
+    realShoe.deal();
+
+    table.resetToWaiting();
+
+    expect(realShoe.runningCount()).toBe(0);
+    expect(realShoe.trueCount()).toBe(0);
+  });
+});
