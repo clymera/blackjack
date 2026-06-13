@@ -16,6 +16,7 @@ export function useGameState() {
   const [preRoundBalance, setPreRoundBalance] = useState(null);
   const [tableInfo, setTableInfo] = useState(null);
   const [tableInfoError, setTableInfoError] = useState(null);
+  const [chatMessages, setChatMessages] = useState([]);
   const reshuffleTimer = useRef(null);
   const localSeatRef = useRef(null);
   const prevPhaseRef = useRef(null);
@@ -47,6 +48,7 @@ export function useGameState() {
         setJoinError(null);
         setLocalSeat(msg.payload.seat);
         localSeatRef.current = msg.payload.seat;
+        setChatMessages(msg.payload.chatHistory ?? []);
         break;
       case 'ERROR':
         setJoinError(msg.payload.message);
@@ -111,6 +113,12 @@ export function useGameState() {
         clearTimeout(reshuffleTimer.current);
         reshuffleTimer.current = setTimeout(() => setReshuffled(false), 3000);
         break;
+      case 'CHAT_MESSAGE':
+        setChatMessages(prev => {
+          const next = [...prev, msg.payload];
+          return next.length > 20 ? next.slice(-20) : next;
+        });
+        break;
       }
     });
   }, [setListener]);
@@ -127,6 +135,7 @@ export function useGameState() {
     preRoundBalance,
     tableInfo,
     tableInfoError,
+    chatMessages,
     fetchTableInfo,
     join: (name, variant) => {
       setJoinError(null);
@@ -145,5 +154,6 @@ export function useGameState() {
     requestSwitchHint: () => sendMessage('SWITCH_HINT_REQUEST'),
     newRound: () => { setRoundResult(null); setHint(null); sendMessage('NEW_ROUND'); },
     leaveTable: () => window.location.reload(),
+    sendChat: (message) => sendMessage('CHAT', { message }),
   };
 }
