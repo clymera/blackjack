@@ -1,5 +1,5 @@
-const btnBase = { flex: '1 1 0', minWidth: '70px' };
-const mobileBtn = { ...btnBase, minHeight: '52px', fontSize: '1rem', borderRadius: '6px' };
+const btnBase = { minWidth: '70px' };
+const mobileBtn = { flex: '1 1 0', minWidth: '70px', minHeight: '52px', fontSize: '1rem', borderRadius: '6px' };
 
 export function ActionBar({
   isPlayerTurn, canDoubleDown, canAffordDouble, isFreeDouble,

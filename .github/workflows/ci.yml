@@ -114,6 +114,8 @@ jobs:
     # Preview environments only exist for PRs targeting dev (staging).
     if: github.base_ref == 'dev'
     runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
     steps:
       - uses: actions/github-script@v7
         env:
