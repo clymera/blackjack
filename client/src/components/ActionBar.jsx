@@ -4,7 +4,7 @@ const mobileBtn = { ...btnBase, minHeight: '52px', fontSize: '1rem', borderRadiu
 export function ActionBar({
   isPlayerTurn, canDoubleDown, canAffordDouble, isFreeDouble,
   canSplit, canAffordSplit, isFreeSplit,
-  isSwitchPhase, hasDecidedSwitch,
+  isSwitchPhase, isMySwitch,
   onHit, onStand, onDoubleDown, onSplit, onHint,
   onSwitch, onKeep, onSwitchHint,
   onNewRound, showNewRound,
@@ -29,9 +29,9 @@ export function ActionBar({
   if (isSwitchPhase) {
     return (
       <div style={rowStyle}>
-        <button style={btn} onClick={onSwitch} disabled={hasDecidedSwitch}>Switch</button>
-        <button style={btn} onClick={onKeep} disabled={hasDecidedSwitch}>Keep</button>
-        <button style={btn} onClick={onSwitchHint} disabled={hasDecidedSwitch}>Switch Hint</button>
+        <button style={btn} onClick={onSwitch} disabled={!isMySwitch}>Switch</button>
+        <button style={btn} onClick={onKeep} disabled={!isMySwitch}>Keep</button>
+        <button style={btn} onClick={onSwitchHint} disabled={!isMySwitch}>Switch Hint</button>
       </div>
     );
   }

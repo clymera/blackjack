@@ -131,13 +131,13 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
     );
   }
 
-  const { players, dealer, phase, shoeInfo, activeSeat, canDoubleDown, canAffordDouble, isFreeDouble, canSplit, canAffordSplit, isFreeSplit, switchDecisions, variant } = gameState;
+  const { players, dealer, phase, shoeInfo, activeSeat, canDoubleDown, canAffordDouble, isFreeDouble, canSplit, canAffordSplit, isFreeSplit, switchDecisions, activeSwitchSeat, variant } = gameState;
 
   const isBetting     = phase === 'BETTING';
   const isRoundOver   = phase === 'ROUND_RESULT';
   const isPlayerTurn  = phase === 'PLAYING' && activeSeat === localSeat;
   const isSwitchPhase = phase === 'SWITCHING';
-  const hasDecidedSwitch = isSwitchPhase && switchDecisions?.[localSeat] === true;
+  const isMySwitch    = isSwitchPhase && activeSwitchSeat === localSeat;
   const myResult = roundResult?.outcomes?.find(o => o.seat === localSeat)
     ?? roundResult?.outcomes?.[0];
 
@@ -251,7 +251,7 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
               canAffordSplit={isPlayerTurn && (canAffordSplit ?? canSplit)}
               isFreeSplit={isPlayerTurn && (isFreeSplit ?? false)}
               isSwitchPhase={isSwitchPhase}
-              hasDecidedSwitch={hasDecidedSwitch}
+              isMySwitch={isMySwitch}
               onHit={onHit}
               onStand={onStand}
               onDoubleDown={onDoubleDown}

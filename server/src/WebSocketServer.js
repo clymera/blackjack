@@ -368,7 +368,8 @@ class WebSocketServer {
       return this._tm.sendError(socket, 'SWITCH_CARDS is only valid during the switching phase.');
     }
     if (!table.canSwitch(seat)) {
-      return this._tm.sendError(socket, 'Already decided for this round.');
+      const decided = table.getSwitchDecisions()[seat] === true;
+      return this._tm.sendError(socket, decided ? 'Already decided for this round.' : 'Not your turn to switch.');
     }
     table.playerSwitch(seat);
     if (table.phase === TablePhase.ROUND_RESULT) this._settleRound();
@@ -384,7 +385,8 @@ class WebSocketServer {
       return this._tm.sendError(socket, 'KEEP_CARDS is only valid during the switching phase.');
     }
     if (!table.canSwitch(seat)) {
-      return this._tm.sendError(socket, 'Already decided for this round.');
+      const decided = table.getSwitchDecisions()[seat] === true;
+      return this._tm.sendError(socket, decided ? 'Already decided for this round.' : 'Not your turn to switch.');
     }
     table.playerKeepCards(seat);
     if (table.phase === TablePhase.ROUND_RESULT) this._settleRound();
@@ -398,6 +400,10 @@ class WebSocketServer {
     const table = this._tm.table;
     if (table.phase !== TablePhase.SWITCHING) {
       return this._tm.sendError(socket, 'Switch hint only available during the switching phase.');
+    }
+    if (!table.canSwitch(seat)) {
+      const decided = table.getSwitchDecisions()[seat] === true;
+      return this._tm.sendError(socket, decided ? 'Already decided for this round.' : 'Not your turn to switch.');
     }
     const player = table.getPlayer(seat);
     if (!player || player.hands.length < 2) {
@@ -510,6 +516,7 @@ class WebSocketServer {
       canAffordSplit: table.canAffordSplit(table.activeSeat),
       isFreeSplit: table.isFreeSplit(table.activeSeat),
       switchDecisions: table.phase === TablePhase.SWITCHING ? table.getSwitchDecisions() : null,
+      activeSwitchSeat: table.phase === TablePhase.SWITCHING ? table.activeSwitchSeat : null,
       variant: table.variant.name,
       availableVariants: registry.list(),
       players: this._serializePlayers(),
