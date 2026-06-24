@@ -15,6 +15,10 @@ const variant = registry.get(variantName) || registry.get('standard');
 const table = new Table({ shoe, ruleSet, variant });
 const tableManager = new TableManager(table);
 
+// wsServer is assigned after httpServer is created; the health handler closure
+// captures the binding so it sees the live value by the time requests arrive.
+let wsServer;
+
 // Respond to health checks so Render (and other proxies) know the service is
 // alive. Without this handler the HTTP server returns no response, causing
 // Render to mark the instance unhealthy, restart it, and briefly overlap two
@@ -24,8 +28,23 @@ const httpServer = http.createServer((req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
 
   if (req.method === 'GET' && req.url === '/health') {
-    res.writeHead(200, { 'Content-Type': 'text/plain' });
-    res.end('ok');
+    try {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({
+        status:      'ok',
+        environment: process.env.NODE_ENV || 'development',
+        uptime:      process.uptime(),
+        timestamp:   new Date().toISOString(),
+        websocket:   wsServer?.clients ? 'initialized' : 'not ready',
+        shoe: {
+          totalCards:     shoe.totalCards(),
+          cardsRemaining: shoe.cardsRemaining(),
+        },
+      }));
+    } catch (err) {
+      res.writeHead(503, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ status: 'error', message: err.message }));
+    }
   } else if (req.method === 'GET' && req.url === '/api/table') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({
@@ -42,7 +61,7 @@ const httpServer = http.createServer((req, res) => {
   }
 });
 
-new WebSocketServer({ httpServer, tableManager });
+wsServer = new WebSocketServer({ httpServer, tableManager });
 
 httpServer.listen(config.port, () => {
   console.log(`Blackjack server listening on port ${config.port}`);

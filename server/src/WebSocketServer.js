@@ -657,6 +657,8 @@ class WebSocketServer {
     const label = advisor.getActionLabel(playerHand, dealerUpCard, isFreeHand);
     return `${label} — ${handDesc} vs dealer ${dealerUpCard.rank}`;
   }
+
+  get clients() { return this._wss?.clients; }
 }
 
 module.exports = { WebSocketServer };
