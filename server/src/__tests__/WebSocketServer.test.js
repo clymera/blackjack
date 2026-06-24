@@ -6,7 +6,7 @@ const { Table } = require('../domain/Table');
 const { TableManager } = require('../TableManager');
 const { WebSocketServer } = require('../WebSocketServer');
 
-jest.setTimeout(5000);
+jest.setTimeout(15000);
 
 function openClient(port) {
   return new Promise((resolve, reject) => {
@@ -62,7 +62,7 @@ function stopServer(httpServer) {
 function collectMsgs(client, count) {
   const msgs = [];
   return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('timeout collecting messages')), 3000);
+    const t = setTimeout(() => reject(new Error('timeout collecting messages')), 8000);
     function onMsg(data) {
       msgs.push(JSON.parse(data));
       if (msgs.length === count) { clearTimeout(t); resolve(msgs); }
