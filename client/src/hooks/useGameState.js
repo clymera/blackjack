@@ -119,6 +119,16 @@ export function useGameState() {
           return next.length > 20 ? next.slice(-20) : next;
         });
         break;
+      case 'LEFT':
+        setScreen('lobby');
+        setGameState(null);
+        setRoundResult(null);
+        setHint(null);
+        setLocalSeat(null);
+        localSeatRef.current = null;
+        prevPhaseRef.current = null;
+        fetchTableInfo();
+        break;
       }
     });
   }, [setListener]);
@@ -153,7 +163,7 @@ export function useGameState() {
     keepCards: () => { setHint(null); sendMessage('KEEP_CARDS'); },
     requestSwitchHint: () => sendMessage('SWITCH_HINT_REQUEST'),
     newRound: () => { setRoundResult(null); setHint(null); sendMessage('NEW_ROUND'); },
-    leaveTable: () => window.location.reload(),
+    leaveTable: () => sendMessage('LEAVE'),
     sendChat: (message) => sendMessage('CHAT', { message }),
   };
 }

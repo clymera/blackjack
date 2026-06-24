@@ -239,3 +239,46 @@ describe('WebSocketServer — session cleanup', () => {
     expect(tableManager.size()).toBe(0);
   });
 });
+
+describe('WebSocketServer — LEAVE', () => {
+  let httpServer, tableManager, port;
+
+  beforeAll(async () => {
+    ({ httpServer, tableManager, port } = await startServer());
+  });
+
+  afterAll(() => stopServer(httpServer));
+
+  test('LEAVE returns LEFT and removes player from table synchronously', async () => {
+    const client = await openClient(port);
+
+    action(client, 'JOIN', { name: 'Leavey' });
+    await collectMsgs(client, 2); // JOINED + GAME_STATE
+
+    expect(tableManager.size()).toBe(1);
+
+    action(client, 'LEAVE');
+    const msg = await nextMsg(client);
+
+    expect(msg.event).toBe('LEFT');
+    expect(tableManager.size()).toBe(0);
+
+    await closeClient(client);
+  });
+
+  test('LEAVE resets table to WAITING so next joiner can pick variant', async () => {
+    const client = await openClient(port);
+
+    action(client, 'JOIN', { name: 'Leavey2' });
+    await collectMsgs(client, 2); // JOINED + GAME_STATE(BETTING)
+
+    action(client, 'LEAVE');
+    await nextMsg(client); // LEFT
+
+    // Table should be back to WAITING with no players.
+    expect(tableManager.table.phase).toBe('WAITING');
+    expect(tableManager.table.getOccupiedSeats().length).toBe(0);
+
+    await closeClient(client);
+  });
+});

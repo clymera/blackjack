@@ -6,6 +6,10 @@ let capturedListener = null;
 const mockSendMessage = jest.fn();
 const mockSetListener = jest.fn((fn) => { capturedListener = fn; });
 
+global.fetch = jest.fn(() =>
+  Promise.resolve({ ok: true, json: () => Promise.resolve({ playerCount: 0, phase: 'WAITING' }) })
+);
+
 jest.mock('../hooks/useWebSocket', () => ({
   useWebSocket: () => ({
     connected: true,
@@ -29,6 +33,7 @@ beforeEach(() => {
   capturedListener = null;
   mockSendMessage.mockClear();
   mockSetListener.mockClear();
+  global.fetch.mockClear();
 });
 
 describe('useGameState — preRoundBalance snapshot', () => {
@@ -214,5 +219,36 @@ describe('useGameState — preRoundBalance reconstruction from ROUND_RESULT (dea
     });
     // preRoundBalance was correctly set from PLAYING: 400 + 100 = 500
     expect(result.current.preRoundBalance).toBe(500);
+  });
+});
+
+describe('useGameState — LEFT event (leave table)', () => {
+  test('LEFT resets to lobby and re-fetches table info', async () => {
+    const { result } = renderHook(() => useGameState());
+
+    push('JOINED', { seat: 2, chatHistory: [] });
+    push('GAME_STATE', gameState('PLAYING', 900, 100, 2));
+
+    expect(result.current.screen).toBe('game');
+    expect(result.current.localSeat).toBe(2);
+    expect(result.current.gameState).not.toBeNull();
+
+    push('LEFT', {});
+
+    expect(result.current.screen).toBe('lobby');
+    expect(result.current.localSeat).toBeNull();
+    expect(result.current.gameState).toBeNull();
+    expect(result.current.roundResult).toBeNull();
+    expect(result.current.hint).toBeNull();
+    expect(global.fetch).toHaveBeenCalled();
+  });
+
+  test('leaveTable sends LEAVE message', () => {
+    const { result } = renderHook(() => useGameState());
+    push('JOINED', { seat: 1, chatHistory: [] });
+
+    act(() => { result.current.leaveTable(); });
+
+    expect(mockSendMessage).toHaveBeenCalledWith('LEAVE');
   });
 });
