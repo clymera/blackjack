@@ -73,6 +73,7 @@ class WebSocketServer {
     case 'KEEP_CARDS':          return this._handleKeepCards(socket);
     case 'SWITCH_HINT_REQUEST': return this._handleSwitchHintRequest(socket);
     case 'CHAT':                return this._handleChat(socket, payload);
+    case 'LEAVE':               return this._handleLeave(socket);
     default:
       return this._tm.sendError(socket, `Unknown event: "${msg.event}".`);
     }
@@ -97,6 +98,11 @@ class WebSocketServer {
         if (this._allBetsPlaced()) this._startRound();
       }
     }
+  }
+
+  _handleLeave(socket) {
+    this._onDisconnect(socket);
+    this._tm.send(socket, 'LEFT', {});
   }
 
   // ── handlers ─────────────────────────────────────────────────────────────────
