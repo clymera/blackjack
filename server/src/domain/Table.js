@@ -24,6 +24,7 @@ class Table {
     this._dealer = new Dealer(this._ruleSet);
     this._phase = TablePhase.WAITING;
     this._activeSeat = null;
+    this._activeSwitchSeat = null; // current seat deciding switch/keep (per-turn order)
     this._holeCardTier = null; // "small"|"medium"|"high"|null — set after peek, no BJ
     this._actionLogs = {};  // seat → [{action, playerCards, dealerUpCard}]
     this._outcomes = {};    // seat → outcome[] (one per hand)
@@ -95,6 +96,7 @@ class Table {
     this._switchDecided = {};
     this._switchHappened = {};
     this._switchLog = {};
+    this._activeSwitchSeat = null;
 
     const handCount = this._variant.getInitialHandCount();
     for (const seat of this.getOccupiedSeats()) {
@@ -162,6 +164,7 @@ class Table {
     if (this._variant.requiresSwitchPhase()) {
       this._phase = TablePhase.SWITCHING;
       this._activeSeat = null;
+      this._activeSwitchSeat = activeSeats[0];
     } else {
       this._enterPlaying(activeSeats);
     }
@@ -259,12 +262,12 @@ class Table {
 
   // ── switch phase ─────────────────────────────────────────────────────────────
 
-  // Returns true if the seat can still make a switch decision.
+  // Returns true if it is this seat's turn to make a switch decision.
   canSwitch(seat) {
     if (this._phase !== TablePhase.SWITCHING) return false;
     const player = this._seats[seat - 1];
     if (!player || player.sittingOut) return false;
-    return this._switchDecided[seat] !== true;
+    return seat === this._activeSwitchSeat && this._switchDecided[seat] !== true;
   }
 
   // Swap the second card dealt to each of the player's two hands.
@@ -272,6 +275,7 @@ class Table {
     if (this._phase !== TablePhase.SWITCHING) throw new Error('Not in switching phase');
     const player = this._seats[seat - 1];
     if (!player) throw new Error('No player at seat');
+    if (seat !== this._activeSwitchSeat) throw new Error('Not your turn to switch');
     if (this._switchDecided[seat] === true) throw new Error('Already decided');
 
     const h0 = player.hands[0].getCards();
@@ -299,7 +303,7 @@ class Table {
 
     this._switchHappened[seat] = true;
     this._switchDecided[seat] = true;
-    this._checkAllSwitchDecided();
+    this._advanceSwitchTurn();
   }
 
   // Keep second cards as dealt (no swap).
@@ -307,6 +311,7 @@ class Table {
     if (this._phase !== TablePhase.SWITCHING) throw new Error('Not in switching phase');
     const player = this._seats[seat - 1];
     if (!player) throw new Error('No player at seat');
+    if (seat !== this._activeSwitchSeat) throw new Error('Not your turn to switch');
     if (this._switchDecided[seat] === true) throw new Error('Already decided');
 
     const h0 = player.hands[0].getCards();
@@ -321,7 +326,7 @@ class Table {
 
     this._switchHappened[seat] = false;
     this._switchDecided[seat] = true;
-    this._checkAllSwitchDecided();
+    this._advanceSwitchTurn();
   }
 
   getSwitchDecisions() {
@@ -336,6 +341,7 @@ class Table {
     if (this._phase !== TablePhase.ROUND_RESULT) throw new Error('Round not finished');
     this._phase = TablePhase.WAITING;
     this._activeSeat = null;
+    this._activeSwitchSeat = null;
     this._holeCardTier = null;
     this._outcomes = {};
     this._actionLogs = {};
@@ -352,6 +358,7 @@ class Table {
   resetToWaiting() {
     this._phase = TablePhase.WAITING;
     this._activeSeat = null;
+    this._activeSwitchSeat = null;
     this._holeCardTier = null;
     this._outcomes = {};
     this._actionLogs = {};
@@ -436,6 +443,7 @@ class Table {
 
   get phase() { return this._phase; }
   get activeSeat() { return this._activeSeat; }
+  get activeSwitchSeat() { return this._activeSwitchSeat; }
   get dealer() { return this._dealer; }
   get maxSeats() { return this._maxSeats; }
   get variant() { return this._variant; }
@@ -478,10 +486,14 @@ class Table {
     this._skipAutoPassingSeats();
   }
 
-  _checkAllSwitchDecided() {
+  _advanceSwitchTurn() {
     const activeSeats = this.getOccupiedSeats().filter(s => !this._seats[s - 1].sittingOut);
-    if (activeSeats.every(s => this._switchDecided[s] === true)) {
+    const currentIdx = activeSeats.indexOf(this._activeSwitchSeat);
+    if (currentIdx === -1 || currentIdx + 1 >= activeSeats.length) {
+      this._activeSwitchSeat = null;
       this._enterPlaying(activeSeats);
+    } else {
+      this._activeSwitchSeat = activeSeats[currentIdx + 1];
     }
   }
 
