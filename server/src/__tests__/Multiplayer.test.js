@@ -264,7 +264,7 @@ describe('Multiplayer — all players receive GAME_STATE broadcast on HIT', () =
     await stopServer(httpServer);
   });
 
-  test("P1's HIT sends GAME_STATE to both P1 and P2", async () => {
+  test('P1\'s HIT sends GAME_STATE to both P1 and P2', async () => {
     const c1Waiter = collectMsgs(client1, 1);
     const c2Waiter = collectMsgs(client2, 1);
 

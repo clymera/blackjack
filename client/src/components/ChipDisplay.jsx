@@ -1,5 +1,5 @@
 export function ChipDisplay({ balance, prevBalance }) {
-  const delta = prevBalance != null ? balance - prevBalance : null;
+  const delta = prevBalance !== null && prevBalance !== undefined ? balance - prevBalance : null;
   return (
     <div data-testid="chip-display" style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.95rem' }}>
       <span style={{ color: '#aaa' }}>Chips:</span>

@@ -16,6 +16,14 @@
     },
     "moduleNameMapper": {
       "\\.(css|less|scss)$": "<rootDir>/src/__mocks__/styleMock.js"
+    },
+    "coverageThreshold": {
+      "global": {
+        "lines": 75,
+        "functions": 70,
+        "branches": 65,
+        "statements": 75
+      }
     }
   },
   "dependencies": {

@@ -34,16 +34,6 @@ function makeStackedShoe(cards) {
 // ── Unit tests: Table-level double down & split ───────────────────────────────
 
 describe('Table — double down', () => {
-  function makeTable(cards) {
-    const shoe = makeStackedShoe(cards);
-    const table = new Table({ shoe, ruleSet: new GameRuleSet() });
-    const p = new Player('Alice');
-    p.chipBalance = 200;
-    p.bets[0] = 50;
-    table.addPlayer(p);
-    return { table, shoe };
-  }
-
   // Alice=K+5 (15), Dealer=7+9=16→hits→K(bust), extra card for doubleDown=3
   function doubleDownShoe() {
     return makeStackedShoe([c('K'), c('7'), c('5'), c('9'), c('3'), c('K', 'diamonds')]);

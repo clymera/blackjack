@@ -13,7 +13,15 @@
     "testMatch": [
       "**/src/**/*.test.js",
       "**/tests/**/*.test.js"
-    ]
+    ],
+    "coverageThreshold": {
+      "global": {
+        "lines": 75,
+        "functions": 75,
+        "branches": 75,
+        "statements": 75
+      }
+    }
   },
   "devDependencies": {
     "jest": "^30.4.2"

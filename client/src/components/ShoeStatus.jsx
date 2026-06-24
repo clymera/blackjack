@@ -34,7 +34,7 @@ export function ShoeStatus({ cardsRemaining, totalCards, reshuffled, runningCoun
   const [tooltipVisible, setTooltipVisible] = useState(false);
   const pct = totalCards > 0 ? (cardsRemaining / totalCards) * 100 : 100;
 
-  const hasCount = showCardCount && runningCount != null && trueCount != null;
+  const hasCount = showCardCount && runningCount !== null && runningCount !== undefined && trueCount !== null && trueCount !== undefined;
   const countColor = runningCount > 0 ? '#4caf50' : runningCount < 0 ? '#f44336' : '#aaa';
 
   return (

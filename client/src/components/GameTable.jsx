@@ -64,9 +64,9 @@ const OUTCOME_COLORS = {
 export function ResultBanner({ myResult, dealerScore, playerName, preRoundBalance }) {
   if (!myResult) return null;
 
-  const netChange = preRoundBalance != null ? myResult.chipBalance - preRoundBalance : null;
+  const netChange = preRoundBalance !== null && preRoundBalance !== undefined ? myResult.chipBalance - preRoundBalance : null;
   const netColor  = netChange > 0 ? '#4caf50' : netChange < 0 ? '#f44336' : '#aaa';
-  const netText   = netChange != null ? `${netChange > 0 ? '+' : ''}${netChange} chips` : null;
+  const netText   = netChange !== null ? `${netChange > 0 ? '+' : ''}${netChange} chips` : null;
 
   const handResults = myResult.handResults;
   const isMultiHand = handResults && handResults.length > 1;
@@ -85,7 +85,7 @@ export function ResultBanner({ myResult, dealerScore, playerName, preRoundBalanc
               <span style={{ marginLeft: '0.5rem', color: '#aaa', fontSize: '0.85rem' }}>
                 ({playerName}: {h.playerScore} — Dealer: {dealerScore})
               </span>
-              {h.bet != null && (
+              {h.bet !== null && h.bet !== undefined && (
                 <span style={{ marginLeft: '0.5rem', fontSize: '0.82rem' }}>
                   <BetDisplay bet={h.bet} freeBetAmount={h.freeBetAmount} />
                 </span>

@@ -7,8 +7,6 @@ const { Player } = require('../domain/Player');
 const { TableManager } = require('../TableManager');
 const { WebSocketServer } = require('../WebSocketServer');
 const { registry } = require('../domain/VariantRegistry');
-const { StandardVariant } = require('../domain/StandardVariant');
-const { DoubleDownMadnessVariant } = require('../domain/DoubleDownMadnessVariant');
 
 jest.setTimeout(5000);
 

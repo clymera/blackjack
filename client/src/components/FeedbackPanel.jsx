@@ -32,7 +32,7 @@ const BADGES = {
   neutral:    '—',
 };
 
-function FeedbackRow({ label, action, recommendation, reasoning, index }) {
+function FeedbackRow({ label, action, recommendation, reasoning, _index }) {
   const v = verdict(action, recommendation);
   return (
     <div

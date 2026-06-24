@@ -322,7 +322,7 @@ describe('Table — DDM variant deals 1 card per player', () => {
   test('dealer still has 2 cards after startRound', () => {
     const shoe = makeShoe([c('8'), c('7'), c('9'), c('3'), c('3'), c('3')]);
     const table = makeTable('double-down-madness', shoe);
-    const { player: _p } = startWithBet(table);
+    startWithBet(table);
     if (table.phase === 'ROUND_RESULT') return;
     expect(table.dealer.hand.getCards()).toHaveLength(2);
   });
