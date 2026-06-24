@@ -30,6 +30,8 @@ function makeStackedShoe(cards, { threshold = 0.75 } = {}) {
     totalCards() { return total; },
     numDecks() { return 1; },
     reshuffleThreshold() { return threshold; },
+    runningCount() { return 0; },
+    trueCount() { return 0; },
     get wasReshuffled() { return reshuffled; },
   };
 }

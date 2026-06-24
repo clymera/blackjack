@@ -23,6 +23,8 @@ function makeStackedShoe(cards) {
     totalCards() { return total; },
     numDecks() { return 1; },
     reshuffleThreshold() { return 0.75; },
+    runningCount() { return 0; },
+    trueCount() { return 0; },
   };
 }
 
