@@ -1,0 +1,96 @@
+name: Deploy — Production
+
+on:
+  push:
+    branches: [main]
+
+jobs:
+  deploy-prod-server:
+    name: Deploy Server → Production
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger production server deploy
+        run: curl -s -X POST "${{ secrets.RENDER_DEPLOY_HOOK_SERVER_PROD }}"
+
+      - name: Poll /health until server is ready (5 min timeout)
+        env:
+          SERVER_HTTP_URL: ${{ secrets.PROD_WS_URL }}
+        run: |
+          HTTP_URL="${SERVER_HTTP_URL/wss:\/\//https://}"
+          echo "Polling ${HTTP_URL}/health …"
+          for i in $(seq 1 20); do
+            STATUS=$(curl -sf "${HTTP_URL}/health" \
+              -o /tmp/health.json -w "%{http_code}" 2>/dev/null || echo "000")
+            if [ "$STATUS" = "200" ] && grep -q '"status":"ok"' /tmp/health.json 2>/dev/null; then
+              echo "✓ Server healthy after $((i * 15 - 15))s"
+              exit 0
+            fi
+            echo "Attempt ${i}/20: status=${STATUS} — waiting 15s …"
+            sleep 15
+          done
+          echo "✗ Server did not become healthy within 5 minutes"
+          exit 1
+
+  deploy-prod-client:
+    name: Deploy Client → Production
+    needs: deploy-prod-server
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger production client deploy
+        run: curl -s -X POST "${{ secrets.RENDER_DEPLOY_HOOK_CLIENT_PROD }}"
+
+      - name: Poll client URL until reachable (3 min timeout)
+        run: |
+          CLIENT_URL="${{ secrets.PROD_CLIENT_URL }}"
+          echo "Polling ${CLIENT_URL} …"
+          for i in $(seq 1 12); do
+            STATUS=$(curl -sf "${CLIENT_URL}" -o /dev/null -w "%{http_code}" 2>/dev/null || echo "000")
+            if [ "$STATUS" = "200" ]; then
+              echo "✓ Client reachable after $((i * 15 - 15))s"
+              exit 0
+            fi
+            echo "Attempt ${i}/12: status=${STATUS} — waiting 15s …"
+            sleep 15
+          done
+          echo "✗ Client did not become reachable within 3 minutes"
+          exit 1
+
+  smoke-tests:
+    name: Smoke Tests (Production)
+    needs: deploy-prod-client
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: server/package-lock.json
+
+      - name: Install server dependencies
+        run: npm ci --prefix server
+
+      - name: Run smoke tests against production
+        env:
+          PROD_WS_URL: ${{ secrets.PROD_WS_URL }}
+        run: node server/scripts/smoke-test.js --env prod
+
+  tag-release:
+    name: Tag Release
+    needs: smoke-tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Use a token with write access so the tag push is accepted.
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Create and push release tag
+        run: |
+          TAG="v-$(date -u +'%Y-%m-%d-%H-%M')"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git tag "$TAG"
+          git push origin "$TAG"
+          echo "Released: $TAG"
