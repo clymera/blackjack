@@ -157,6 +157,41 @@ describe('Chat — basic messaging', () => {
   });
 });
 
+describe('Chat — history cleared when all players leave', () => {
+  let httpServer, port;
+
+  beforeAll(async () => {
+    ({ httpServer, port } = await startServer());
+  });
+
+  afterAll(async () => {
+    await stopServer(httpServer);
+  });
+
+  test('new joiner gets empty chat history after previous session ends', async () => {
+    // First session: Alice joins, sends a message, then leaves.
+    const alice = await openClient(port);
+    action(alice, 'JOIN', { name: 'Alice' });
+    await collectMsgs(alice, 2); // JOINED + GAME_STATE
+
+    action(alice, 'CHAT', { message: 'Old message from Alice' });
+    await nextMsg(alice); // CHAT_MESSAGE
+
+    await closeClient(alice);
+    // Allow server to process the disconnect.
+    await new Promise(r => setTimeout(r, 100));
+
+    // Second session: Bob joins fresh — should see no chat history.
+    const bob = await openClient(port);
+    action(bob, 'JOIN', { name: 'Bob' });
+    const [joinedMsg] = await collectMsgs(bob, 1);
+    await closeClient(bob);
+
+    expect(joinedMsg.event).toBe('JOINED');
+    expect(joinedMsg.payload.chatHistory).toEqual([]);
+  });
+});
+
 describe('Chat — history cap', () => {
   let httpServer, port, client;
 
