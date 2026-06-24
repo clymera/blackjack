@@ -89,7 +89,7 @@ class WebSocketServer {
 
       if (table.getOccupiedSeats().length === 0 && phase !== TablePhase.WAITING) {
         table.resetToWaiting();
-      } else if (phase === TablePhase.PLAYING || phase === TablePhase.SWITCHING) {
+      } else if (phase === TablePhase.PLAYING) {
         this._broadcastGameState();
       } else if (phase === TablePhase.BETTING) {
         this._broadcastGameState();
@@ -364,12 +364,14 @@ class WebSocketServer {
     const seat = this._tm.getSeat(socket);
     if (seat === null) return this._tm.sendError(socket, 'Not in a game. Send JOIN first.');
     const table = this._tm.table;
-    if (table.phase !== TablePhase.SWITCHING) {
-      return this._tm.sendError(socket, 'SWITCH_CARDS is only valid during the switching phase.');
+    if (table.phase !== TablePhase.PLAYING) {
+      return this._tm.sendError(socket, 'SWITCH_CARDS is only valid during the playing phase.');
     }
     if (!table.canSwitch(seat)) {
-      const decided = table.getSwitchDecisions()[seat] === true;
-      return this._tm.sendError(socket, decided ? 'Already decided for this round.' : 'Not your turn to switch.');
+      if (table.getSwitchDecisions()[seat] === true) {
+        return this._tm.sendError(socket, 'Already decided for this round.');
+      }
+      return this._tm.sendError(socket, 'Not your turn.');
     }
     table.playerSwitch(seat);
     if (table.phase === TablePhase.ROUND_RESULT) this._settleRound();
@@ -381,12 +383,14 @@ class WebSocketServer {
     const seat = this._tm.getSeat(socket);
     if (seat === null) return this._tm.sendError(socket, 'Not in a game. Send JOIN first.');
     const table = this._tm.table;
-    if (table.phase !== TablePhase.SWITCHING) {
-      return this._tm.sendError(socket, 'KEEP_CARDS is only valid during the switching phase.');
+    if (table.phase !== TablePhase.PLAYING) {
+      return this._tm.sendError(socket, 'KEEP_CARDS is only valid during the playing phase.');
     }
     if (!table.canSwitch(seat)) {
-      const decided = table.getSwitchDecisions()[seat] === true;
-      return this._tm.sendError(socket, decided ? 'Already decided for this round.' : 'Not your turn to switch.');
+      if (table.getSwitchDecisions()[seat] === true) {
+        return this._tm.sendError(socket, 'Already decided for this round.');
+      }
+      return this._tm.sendError(socket, 'Not your turn.');
     }
     table.playerKeepCards(seat);
     if (table.phase === TablePhase.ROUND_RESULT) this._settleRound();
@@ -398,12 +402,16 @@ class WebSocketServer {
     const seat = this._tm.getSeat(socket);
     if (seat === null) return this._tm.sendError(socket, 'Not in a game. Send JOIN first.');
     const table = this._tm.table;
-    if (table.phase !== TablePhase.SWITCHING) {
-      return this._tm.sendError(socket, 'Switch hint only available during the switching phase.');
+    // Switch hint is available to any player during PLAYING as long as they haven't
+    // yet made their switch/keep decision. No active-seat restriction.
+    if (table.phase !== TablePhase.PLAYING) {
+      return this._tm.sendError(socket, 'Switch hint only available during the playing phase.');
     }
-    if (!table.canSwitch(seat)) {
-      const decided = table.getSwitchDecisions()[seat] === true;
-      return this._tm.sendError(socket, decided ? 'Already decided for this round.' : 'Not your turn to switch.');
+    if (!table.variant.requiresSwitchPhase()) {
+      return this._tm.sendError(socket, 'Switch not available in this variant.');
+    }
+    if (table.getSwitchDecisions()[seat] === true) {
+      return this._tm.sendError(socket, 'Already decided for this round.');
     }
     const player = table.getPlayer(seat);
     if (!player || player.hands.length < 2) {
@@ -515,8 +523,8 @@ class WebSocketServer {
       canSplit: table.canSplit(table.activeSeat),
       canAffordSplit: table.canAffordSplit(table.activeSeat),
       isFreeSplit: table.isFreeSplit(table.activeSeat),
-      switchDecisions: table.phase === TablePhase.SWITCHING ? table.getSwitchDecisions() : null,
-      activeSwitchSeat: table.phase === TablePhase.SWITCHING ? table.activeSwitchSeat : null,
+      switchDecisions: table.phase === TablePhase.PLAYING && table.variant.requiresSwitchPhase()
+        ? table.getSwitchDecisions() : null,
       variant: table.variant.name,
       availableVariants: registry.list(),
       players: this._serializePlayers(),

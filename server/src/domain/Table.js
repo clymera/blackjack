@@ -24,7 +24,6 @@ class Table {
     this._dealer = new Dealer(this._ruleSet);
     this._phase = TablePhase.WAITING;
     this._activeSeat = null;
-    this._activeSwitchSeat = null; // current seat deciding switch/keep (per-turn order)
     this._holeCardTier = null; // "small"|"medium"|"high"|null — set after peek, no BJ
     this._actionLogs = {};  // seat → [{action, playerCards, dealerUpCard}]
     this._outcomes = {};    // seat → outcome[] (one per hand)
@@ -96,7 +95,6 @@ class Table {
     this._switchDecided = {};
     this._switchHappened = {};
     this._switchLog = {};
-    this._activeSwitchSeat = null;
 
     const handCount = this._variant.getInitialHandCount();
     for (const seat of this.getOccupiedSeats()) {
@@ -161,13 +159,7 @@ class Table {
       }
     }
 
-    if (this._variant.requiresSwitchPhase()) {
-      this._phase = TablePhase.SWITCHING;
-      this._activeSeat = null;
-      this._activeSwitchSeat = activeSeats[0];
-    } else {
-      this._enterPlaying(activeSeats);
-    }
+    this._enterPlaying(activeSeats);
   }
 
   playerHit(seat) {
@@ -262,21 +254,24 @@ class Table {
 
   // ── switch phase ─────────────────────────────────────────────────────────────
 
-  // Returns true if it is this seat's turn to make a switch decision.
+  // Returns true if this seat can currently make a switch/keep decision.
   canSwitch(seat) {
-    if (this._phase !== TablePhase.SWITCHING) return false;
+    if (this._phase !== TablePhase.PLAYING) return false;
+    if (seat !== this._activeSeat) return false;
     const player = this._seats[seat - 1];
     if (!player || player.sittingOut) return false;
-    return seat === this._activeSwitchSeat && this._switchDecided[seat] !== true;
+    return this._variant.requiresSwitchPhase() && this._switchDecided[seat] !== true;
   }
 
   // Swap the second card dealt to each of the player's two hands.
   playerSwitch(seat) {
-    if (this._phase !== TablePhase.SWITCHING) throw new Error('Not in switching phase');
+    if (this._phase !== TablePhase.PLAYING) throw new Error('Not in playing phase');
+    if (seat !== this._activeSeat) throw new Error('Not this player\'s turn');
+    if (!this._variant.requiresSwitchPhase()) throw new Error('Switch not available in this variant');
+    if (this._switchDecided[seat] === true) throw new Error('Already decided');
+
     const player = this._seats[seat - 1];
     if (!player) throw new Error('No player at seat');
-    if (seat !== this._activeSwitchSeat) throw new Error('Not your turn to switch');
-    if (this._switchDecided[seat] === true) throw new Error('Already decided');
 
     const h0 = player.hands[0].getCards();
     const h1 = player.hands[1].getCards();
@@ -296,23 +291,25 @@ class Table {
     player.hands[0] = newHand0;
     player.hands[1] = newHand1;
 
-    // Clear pre-deal BJ marks on both hands — statuses are re-derived by
-    // _skipAutoPassingSeats once we enter PLAYING.
+    // Reset statuses so _skipAutoPassingSeats re-evaluates after the swap.
     player.handStatuses[0] = PlayerStatus.PLAYING;
     player.handStatuses[1] = PlayerStatus.PLAYING;
 
     this._switchHappened[seat] = true;
     this._switchDecided[seat] = true;
-    this._advanceSwitchTurn();
+    // Re-evaluate auto-passing hands now that cards may have changed.
+    this._skipAutoPassingSeats();
   }
 
   // Keep second cards as dealt (no swap).
   playerKeepCards(seat) {
-    if (this._phase !== TablePhase.SWITCHING) throw new Error('Not in switching phase');
+    if (this._phase !== TablePhase.PLAYING) throw new Error('Not in playing phase');
+    if (seat !== this._activeSeat) throw new Error('Not this player\'s turn');
+    if (!this._variant.requiresSwitchPhase()) throw new Error('Switch not available in this variant');
+    if (this._switchDecided[seat] === true) throw new Error('Already decided');
+
     const player = this._seats[seat - 1];
     if (!player) throw new Error('No player at seat');
-    if (seat !== this._activeSwitchSeat) throw new Error('Not your turn to switch');
-    if (this._switchDecided[seat] === true) throw new Error('Already decided');
 
     const h0 = player.hands[0].getCards();
     const h1 = player.hands[1].getCards();
@@ -326,7 +323,8 @@ class Table {
 
     this._switchHappened[seat] = false;
     this._switchDecided[seat] = true;
-    this._advanceSwitchTurn();
+    // Re-evaluate auto-passing hands (pre-marked BJ statuses apply now that decision is made).
+    this._skipAutoPassingSeats();
   }
 
   getSwitchDecisions() {
@@ -341,7 +339,6 @@ class Table {
     if (this._phase !== TablePhase.ROUND_RESULT) throw new Error('Round not finished');
     this._phase = TablePhase.WAITING;
     this._activeSeat = null;
-    this._activeSwitchSeat = null;
     this._holeCardTier = null;
     this._outcomes = {};
     this._actionLogs = {};
@@ -358,7 +355,6 @@ class Table {
   resetToWaiting() {
     this._phase = TablePhase.WAITING;
     this._activeSeat = null;
-    this._activeSwitchSeat = null;
     this._holeCardTier = null;
     this._outcomes = {};
     this._actionLogs = {};
@@ -443,7 +439,6 @@ class Table {
 
   get phase() { return this._phase; }
   get activeSeat() { return this._activeSeat; }
-  get activeSwitchSeat() { return this._activeSwitchSeat; }
   get dealer() { return this._dealer; }
   get maxSeats() { return this._maxSeats; }
   get variant() { return this._variant; }
@@ -478,6 +473,9 @@ class Table {
   _assertTurn(seat) {
     if (this._phase !== TablePhase.PLAYING) throw new Error('Not in playing phase');
     if (seat !== this._activeSeat) throw new Error('Not this player\'s turn');
+    if (this._variant.requiresSwitchPhase() && this._switchDecided[seat] !== true) {
+      throw new Error('Must decide to switch or keep cards first');
+    }
   }
 
   _enterPlaying(activeSeats) {
@@ -486,23 +484,16 @@ class Table {
     this._skipAutoPassingSeats();
   }
 
-  _advanceSwitchTurn() {
-    const activeSeats = this.getOccupiedSeats().filter(s => !this._seats[s - 1].sittingOut);
-    const currentIdx = activeSeats.indexOf(this._activeSwitchSeat);
-    if (currentIdx === -1 || currentIdx + 1 >= activeSeats.length) {
-      this._activeSwitchSeat = null;
-      this._enterPlaying(activeSeats);
-    } else {
-      this._activeSwitchSeat = activeSeats[currentIdx + 1];
-    }
-  }
-
   _skipAutoPassingSeats() {
     // Advance past any hand that doesn't need player action.
     // Uses _advanceHand() (not _advanceTurn()) so multi-hand players (Blackjack Switch)
     // only skip the completed hand, not the entire player.
     while (this._activeSeat !== null) {
-      const player = this._seats[this._activeSeat - 1];
+      const seat = this._activeSeat;
+      // Stop if switch/keep decision is still pending for this player — they must
+      // decide first before any auto-skip logic applies.
+      if (this._variant.requiresSwitchPhase() && this._switchDecided[seat] !== true) break;
+      const player = this._seats[seat - 1];
       if (!player) { this._advanceTurn(); break; }
       const handIdx = player._activeHandIdx;
       const handStatus = player.handStatuses[handIdx];
@@ -561,7 +552,9 @@ class Table {
     if (next !== undefined) {
       this._activeSeat = next;
       const nextPlayer = this._seats[next - 1];
-      if (nextPlayer && nextPlayer.hand.isBlackjack()) {
+      // Don't auto-skip if the next player still needs to decide switch/keep.
+      const switchPending = this._variant.requiresSwitchPhase() && this._switchDecided[next] !== true;
+      if (!switchPending && nextPlayer && nextPlayer.hand.isBlackjack()) {
         nextPlayer.handStatuses[nextPlayer._activeHandIdx] = PlayerStatus.BLACKJACK;
         this._advanceTurn();
       }
