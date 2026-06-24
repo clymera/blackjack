@@ -10,6 +10,7 @@ import { Leaderboard } from './Leaderboard';
 import { VariantBadge } from './VariantBadge';
 import { BetDisplay } from './BetDisplay';
 import { ChatWindow } from './ChatWindow';
+import { useIsMobile } from '../hooks/useIsMobile';
 
 // ── Out of chips modal ────────────────────────────────────────────────────────
 
@@ -119,6 +120,8 @@ export function ResultBanner({ myResult, dealerScore, playerName, preRoundBalanc
 // ── Main GameTable ────────────────────────────────────────────────────────────
 
 export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat, preRoundBalance, showCardCount, chatMessages, onSendChat, onBuyChips, onPlaceBet, onSitOut, onHit, onStand, onDoubleDown, onSplit, onHint, onSwitch, onKeep, onSwitchHint, onNewRound, onLeave }) {
+  const isMobile = useIsMobile();
+
   if (!gameState || gameState.phase === 'WAITING') {
     return (
       <div style={{ padding: '1.5rem', maxWidth: '400px', margin: '3rem auto', textAlign: 'center' }}>
@@ -159,8 +162,38 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
   const me = displayPlayers.find(p => p.seat === localSeat) ?? displayPlayers[0];
   const showOutOfChips = isRoundOver && (me?.chipBalance ?? 0) === 0;
 
+  const sidebar = (
+    <div style={isMobile
+      ? { display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '1rem' }
+      : { display: 'flex', flexDirection: 'column', gap: '1rem', flexShrink: 0 }
+    }>
+      <Leaderboard
+        players={displayPlayers}
+        activeSeat={activeSeat}
+        localSeat={localSeat}
+        phase={phase}
+        roundResult={roundResult}
+        isMobile={isMobile}
+      />
+      <ChatWindow
+        messages={chatMessages ?? []}
+        localSeat={localSeat}
+        onSend={onSendChat}
+        isMobile={isMobile}
+      />
+    </div>
+  );
+
   return (
-    <div style={{ display: 'flex', gap: '1.5rem', padding: '1rem', maxWidth: '960px', margin: '0 auto' }}>
+    <div style={{
+      display: 'flex',
+      flexDirection: isMobile ? 'column' : 'row',
+      gap: '1.5rem',
+      padding: isMobile ? '0.75rem' : '1rem',
+      maxWidth: isMobile ? '100%' : '960px',
+      margin: '0 auto',
+      boxSizing: 'border-box',
+    }}>
 
       {showOutOfChips && <OutOfChipsModal onBuyChips={onBuyChips} onLeave={onLeave} />}
 
@@ -175,6 +208,7 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
             onPlaceBet={onPlaceBet}
             onSitOut={onSitOut}
             onLeave={onLeave}
+            isMobile={isMobile}
           />
         ) : (
           <>
@@ -228,6 +262,7 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
               onSwitchHint={onSwitchHint}
               onNewRound={onNewRound}
               showNewRound={isRoundOver}
+              isMobile={isMobile}
             />
 
             <ShoeStatus
@@ -242,17 +277,8 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
         )}
       </div>
 
-      {/* ── persistent sidebar: leaderboard + chat stay mounted across phases ── */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', flexShrink: 0 }}>
-        <Leaderboard
-          players={displayPlayers}
-          activeSeat={activeSeat}
-          localSeat={localSeat}
-          phase={phase}
-          roundResult={roundResult}
-        />
-        <ChatWindow messages={chatMessages ?? []} localSeat={localSeat} onSend={onSendChat} />
-      </div>
+      {/* ── sidebar: right on desktop, bottom on mobile ── */}
+      {sidebar}
 
     </div>
   );

@@ -182,3 +182,45 @@ describe('Leaderboard — active turn indicator', () => {
     expect(screen.getAllByText('▶')).toHaveLength(1);
   });
 });
+
+describe('Leaderboard — mobile layout', () => {
+  test('renders an entry for each player in mobile mode', () => {
+    const players = [
+      makePlayer({ seat: 1, name: 'Alice' }),
+      makePlayer({ seat: 2, name: 'Bob', chipBalance: 800, totalBought: 1000 }),
+    ];
+    render(
+      <Leaderboard players={players} activeSeat={1} localSeat={1} phase={PLAYING_PHASE} isMobile={true} />
+    );
+    expect(screen.getAllByTestId('leaderboard-entry')).toHaveLength(2);
+  });
+
+  test('shows chip balance in mobile mode', () => {
+    render(
+      <Leaderboard players={[makePlayer({ chipBalance: 350 })]} localSeat={1} phase={PLAYING_PHASE} isMobile={true} />
+    );
+    expect(screen.getByTestId('stat-bank')).toHaveTextContent('350');
+  });
+
+  test('shows bet in mobile mode during PLAYING', () => {
+    const player = makePlayer({ hands: [{ bet: 75 }] });
+    render(
+      <Leaderboard players={[player]} localSeat={1} phase={PLAYING_PHASE} isMobile={true} />
+    );
+    expect(screen.getByTestId('stat-bet')).toHaveTextContent('75');
+  });
+
+  test('shows "(you)" for local player in mobile mode', () => {
+    render(
+      <Leaderboard players={[makePlayer()]} activeSeat={null} localSeat={1} phase={PLAYING_PHASE} isMobile={true} />
+    );
+    expect(screen.getByText(/Alice.*\(you\)/)).toBeInTheDocument();
+  });
+
+  test('returns null when players list is empty in mobile mode', () => {
+    const { container } = render(
+      <Leaderboard players={[]} localSeat={1} phase={PLAYING_PHASE} isMobile={true} />
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
+});

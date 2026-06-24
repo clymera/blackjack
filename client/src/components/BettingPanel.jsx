@@ -3,7 +3,7 @@ import { useState } from 'react';
 const BUY_AMOUNTS = [100, 500, 1000];
 const BET_INCREMENTS = [10, 25, 50, 100];
 
-export function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet, onSitOut, onLeave }) {
+export function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet, onSitOut, onLeave, isMobile }) {
   const [betAmount, setBetAmount] = useState(0);
   const me = gameState?.players?.find(p => p.seat === localSeat) ?? gameState?.players?.[0];
   const balance = me?.chipBalance ?? 0;
@@ -17,9 +17,24 @@ export function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet, onS
 
   const addToBet = (amt) => setBetAmount(b => Math.min(b + amt, maxBet));
 
+  const btnGroupStyle = {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: '0.4rem',
+    justifyContent: 'center',
+    marginBottom: '1.25rem',
+  };
+  const chipBtn = {
+    flex: '1 1 0',
+    minWidth: isMobile ? '70px' : '60px',
+    minHeight: isMobile ? '44px' : undefined,
+    padding: isMobile ? '0.5rem 0.5rem' : '0.3rem 0.7rem',
+    fontSize: isMobile ? '0.95rem' : undefined,
+  };
+
   if (isSittingOut) {
     return (
-      <div style={{ padding: '1.5rem', maxWidth: '440px', margin: '3rem auto', textAlign: 'center' }}>
+      <div style={{ padding: '1.5rem', maxWidth: '440px', margin: isMobile ? '1.5rem auto' : '3rem auto', textAlign: 'center' }}>
         <h2>Sitting Out</h2>
         <p style={{ color: '#aaa', marginTop: '0.5rem' }}>
           You&apos;re sitting out this hand. You&apos;ll rejoin automatically next round.
@@ -35,7 +50,7 @@ export function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet, onS
 
   if (betPlaced) {
     return (
-      <div style={{ padding: '1.5rem', maxWidth: '440px', margin: '3rem auto', textAlign: 'center' }}>
+      <div style={{ padding: '1.5rem', maxWidth: '440px', margin: isMobile ? '1.5rem auto' : '3rem auto', textAlign: 'center' }}>
         <h2>Bet Placed</h2>
         <p style={{ fontSize: '1.1rem' }}>
           Your bet: <strong>{me.currentBet}</strong> &nbsp;|&nbsp; Chips remaining: <strong>{balance}</strong>
@@ -50,7 +65,7 @@ export function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet, onS
   }
 
   return (
-    <div style={{ padding: '1.5rem', maxWidth: '440px', margin: '3rem auto', textAlign: 'center' }}>
+    <div style={{ padding: '1.5rem', maxWidth: '440px', margin: isMobile ? '1rem auto' : '3rem auto', textAlign: 'center' }}>
       <h2>Place Your Bet</h2>
       {isSwitch && (
         <p style={{ color: '#90caf9', fontSize: '0.85rem', marginBottom: '0.5rem' }}>
@@ -62,11 +77,10 @@ export function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet, onS
         Chips: <strong data-testid="chip-balance">{balance}</strong>
       </p>
 
-      <div style={{ marginBottom: '1.25rem' }}>
-        <span style={{ color: '#aaa', fontSize: '0.85rem', marginRight: '0.5rem' }}>Buy:</span>
+      <div style={btnGroupStyle}>
+        <span style={{ color: '#aaa', fontSize: '0.85rem', width: '100%', textAlign: 'center' }}>Buy:</span>
         {BUY_AMOUNTS.map(amt => (
-          <button key={amt} onClick={() => onBuyChips(amt)}
-            style={{ margin: '0 0.2rem', padding: '0.3rem 0.7rem' }}>
+          <button key={amt} onClick={() => onBuyChips(amt)} style={chipBtn}>
             +{amt}
           </button>
         ))}
@@ -75,23 +89,21 @@ export function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet, onS
       <p style={{ fontSize: '1rem' }}>
         Bet: <strong data-testid="bet-amount">{betAmount}</strong>
       </p>
-      <div style={{ marginBottom: '1.25rem' }}>
+      <div style={btnGroupStyle}>
         {BET_INCREMENTS.map(amt => (
           <button
             key={amt}
             onClick={() => addToBet(amt)}
             disabled={maxBet === 0 || betAmount >= maxBet}
-            style={{ margin: '0 0.2rem', padding: '0.3rem 0.7rem' }}
+            style={chipBtn}
           >
             +{amt}
           </button>
         ))}
-        <button onClick={() => setBetAmount(maxBet)} disabled={maxBet === 0}
-          style={{ margin: '0 0.2rem', padding: '0.3rem 0.7rem' }}>
+        <button onClick={() => setBetAmount(maxBet)} disabled={maxBet === 0} style={chipBtn}>
           {isSwitch ? 'Max' : 'All In'}
         </button>
-        <button onClick={() => setBetAmount(0)} disabled={betAmount === 0}
-          style={{ margin: '0 0.2rem', padding: '0.3rem 0.7rem' }}>
+        <button onClick={() => setBetAmount(0)} disabled={betAmount === 0} style={chipBtn}>
           Clear
         </button>
       </div>
@@ -99,7 +111,12 @@ export function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet, onS
       <button
         onClick={() => onPlaceBet(betAmount)}
         disabled={betAmount === 0 || betAmount > maxBet}
-        style={{ fontSize: '1.1rem', padding: '0.6rem 2rem' }}
+        style={{
+          fontSize: '1.1rem',
+          padding: isMobile ? '0.7rem 2rem' : '0.6rem 2rem',
+          minHeight: isMobile ? '52px' : undefined,
+          width: isMobile ? '100%' : undefined,
+        }}
       >
         Place Bet
       </button>
@@ -117,6 +134,7 @@ export function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet, onS
                 borderRadius: '4px',
                 cursor: 'pointer',
                 fontSize: '0.85rem',
+                flex: isMobile ? '1 1 0' : undefined,
               }}
             >
               Sit Out This Hand
@@ -133,6 +151,7 @@ export function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet, onS
                 borderRadius: '4px',
                 cursor: 'pointer',
                 fontSize: '0.85rem',
+                flex: isMobile ? '1 1 0' : undefined,
               }}
             >
               Leave Table

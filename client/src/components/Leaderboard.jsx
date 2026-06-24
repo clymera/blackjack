@@ -18,8 +18,77 @@ function getBetsForSeat(seat, phase, players, roundResult) {
   return (player.hands || []).map(h => h.bet).filter(b => b > 0);
 }
 
-export function Leaderboard({ players, activeSeat, localSeat, phase, roundResult }) {
+export function Leaderboard({ players, activeSeat, localSeat, phase, roundResult, isMobile }) {
   if (!players || players.length === 0) return null;
+
+  if (isMobile) {
+    return (
+      <div>
+        <h4 style={{
+          margin: '0 0 0.5rem',
+          color: '#aaa',
+          fontSize: '0.8rem',
+          textTransform: 'uppercase',
+          letterSpacing: '0.05em',
+        }}>
+          Players
+        </h4>
+        <div style={{ display: 'flex', gap: '0.5rem', overflowX: 'auto', paddingBottom: '0.25rem' }}>
+          {players.map(p => {
+            const isActive = p.seat === activeSeat;
+            const isLocal  = p.seat === localSeat;
+            const bets     = getBetsForSeat(p.seat, phase, players, roundResult);
+
+            return (
+              <div
+                key={p.seat}
+                data-testid="leaderboard-entry"
+                style={{
+                  flexShrink: 0,
+                  minWidth: '100px',
+                  background: '#0d0d1a',
+                  border: `1px solid ${isActive ? '#3d8b3d' : '#2a2a3e'}`,
+                  borderRadius: '6px',
+                  padding: '0.4rem 0.6rem',
+                }}
+              >
+                <div style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.25rem',
+                  color: isLocal ? '#7ab' : '#e8e8e8',
+                  fontWeight: isActive ? 'bold' : 'normal',
+                  fontSize: '0.82rem',
+                  marginBottom: '0.25rem',
+                  whiteSpace: 'nowrap',
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                }}>
+                  {isActive && <span style={{ color: '#3d8b3d', fontSize: '0.7rem' }}>▶</span>}
+                  <span>{p.name}{isLocal ? ' (you)' : ''}</span>
+                </div>
+                <div style={{ fontSize: '0.74rem', color: '#bbb', lineHeight: '1.5' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.4rem' }}>
+                    <span style={{ color: '#888' }}>Bank</span>
+                    <span data-testid="stat-bank"
+                      style={{ color: p.chipBalance === 0 ? '#f44336' : '#e8e8e8' }}>
+                      {p.chipBalance}
+                    </span>
+                  </div>
+                  {bets.length > 0 && bets.map((bet, i) => (
+                    <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: '0.4rem' }}>
+                      <span style={{ color: '#888' }}>{bets.length > 1 ? `H${i + 1}` : 'Bet'}</span>
+                      <span data-testid="stat-bet" style={{ color: '#f0c040' }}>{bet}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <aside style={{ width: '180px', flexShrink: 0 }}>
