@@ -131,13 +131,17 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
     );
   }
 
-  const { players, dealer, phase, shoeInfo, activeSeat, canDoubleDown, canAffordDouble, isFreeDouble, canSplit, canAffordSplit, isFreeSplit, switchDecisions, activeSwitchSeat, variant } = gameState;
+  const { players, dealer, phase, shoeInfo, activeSeat, canDoubleDown, canAffordDouble, isFreeDouble, canSplit, canAffordSplit, isFreeSplit, switchDecisions, variant } = gameState;
 
-  const isBetting     = phase === 'BETTING';
-  const isRoundOver   = phase === 'ROUND_RESULT';
-  const isPlayerTurn  = phase === 'PLAYING' && activeSeat === localSeat;
-  const isSwitchPhase = phase === 'SWITCHING';
-  const isMySwitch    = isSwitchPhase && activeSwitchSeat === localSeat;
+  const isBetting       = phase === 'BETTING';
+  const isRoundOver     = phase === 'ROUND_RESULT';
+  const isPlayerTurn    = phase === 'PLAYING' && activeSeat === localSeat;
+  const isSwitchVariant = variant === 'blackjack-switch';
+  const myDecided       = isSwitchVariant && switchDecisions?.[localSeat] === true;
+  const isPreSwitchTurn = isPlayerTurn && isSwitchVariant && !myDecided;
+  const isPlayTurn      = isPlayerTurn && (!isSwitchVariant || myDecided);
+  // Any player who hasn't yet decided switch/keep can view the switch hint.
+  const canViewSwitchHint = phase === 'PLAYING' && isSwitchVariant && !myDecided;
   const myResult = roundResult?.outcomes?.find(o => o.seat === localSeat)
     ?? roundResult?.outcomes?.[0];
 
@@ -243,15 +247,15 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
             <HintTooltip hint={hint} />
 
             <ActionBar
-              isPlayerTurn={isPlayerTurn}
-              canDoubleDown={isPlayerTurn && canDoubleDown}
-              canAffordDouble={isPlayerTurn && (canAffordDouble ?? canDoubleDown)}
-              isFreeDouble={isPlayerTurn && (isFreeDouble ?? false)}
-              canSplit={isPlayerTurn && canSplit}
-              canAffordSplit={isPlayerTurn && (canAffordSplit ?? canSplit)}
-              isFreeSplit={isPlayerTurn && (isFreeSplit ?? false)}
-              isSwitchPhase={isSwitchPhase}
-              isMySwitch={isMySwitch}
+              isPlayerTurn={isPlayTurn}
+              canDoubleDown={isPlayTurn && canDoubleDown}
+              canAffordDouble={isPlayTurn && (canAffordDouble ?? canDoubleDown)}
+              isFreeDouble={isPlayTurn && (isFreeDouble ?? false)}
+              canSplit={isPlayTurn && canSplit}
+              canAffordSplit={isPlayTurn && (canAffordSplit ?? canSplit)}
+              isFreeSplit={isPlayTurn && (isFreeSplit ?? false)}
+              isPreSwitchTurn={isPreSwitchTurn}
+              canViewSwitchHint={canViewSwitchHint}
               onHit={onHit}
               onStand={onStand}
               onDoubleDown={onDoubleDown}

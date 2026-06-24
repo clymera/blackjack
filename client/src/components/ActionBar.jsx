@@ -4,7 +4,7 @@ const mobileBtn = { ...btnBase, minHeight: '52px', fontSize: '1rem', borderRadiu
 export function ActionBar({
   isPlayerTurn, canDoubleDown, canAffordDouble, isFreeDouble,
   canSplit, canAffordSplit, isFreeSplit,
-  isSwitchPhase, isMySwitch,
+  isPreSwitchTurn, canViewSwitchHint,
   onHit, onStand, onDoubleDown, onSplit, onHint,
   onSwitch, onKeep, onSwitchHint,
   onNewRound, showNewRound,
@@ -26,12 +26,23 @@ export function ActionBar({
     );
   }
 
-  if (isSwitchPhase) {
+  // Active player's switch/keep decision turn: Switch, Keep, and Switch Hint.
+  if (isPreSwitchTurn) {
     return (
       <div style={rowStyle}>
-        <button style={btn} onClick={onSwitch} disabled={!isMySwitch}>Switch</button>
-        <button style={btn} onClick={onKeep} disabled={!isMySwitch}>Keep</button>
-        <button style={btn} onClick={onSwitchHint} disabled={!isMySwitch}>Switch Hint</button>
+        <button style={btn} onClick={onSwitch}>Switch</button>
+        <button style={btn} onClick={onKeep}>Keep</button>
+        <button style={btn} onClick={onSwitchHint}>Switch Hint</button>
+      </div>
+    );
+  }
+
+  // Waiting for another player's switch turn — show Switch Hint (available to
+  // any player who hasn't yet decided).
+  if (canViewSwitchHint && !isPlayerTurn) {
+    return (
+      <div style={rowStyle}>
+        <button style={btn} onClick={onSwitchHint}>Switch Hint</button>
       </div>
     );
   }

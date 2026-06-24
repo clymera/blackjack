@@ -472,7 +472,7 @@ describe('BettingService.placeSwitchSecondBet', () => {
 // ── Table — switch variant setup ─────────────────────────────────────────────
 
 describe('Table switch variant initial hand count', () => {
-  it('gives each player 2 hands at round start', () => {
+  it('gives each player 2 hands at round start, goes straight to PLAYING', () => {
     // Deal order: P-hand0, P-hand1, Dealer, P-hand0, P-hand1, Dealer(hole)
     const table = makeTable([
       card('7'), card('9'), card('K'),   // first round: P0h0=7, P0h1=9, D=K
@@ -485,7 +485,8 @@ describe('Table switch variant initial hand count', () => {
     betting.placeSwitchSecondBet(table.getPlayer(seat), 50);
     table.startRound();
 
-    expect(table.phase).toBe(TablePhase.SWITCHING);
+    // Switch decision is now embedded in PLAYING — no separate SWITCHING phase.
+    expect(table.phase).toBe(TablePhase.PLAYING);
     const p = table.getPlayer(seat);
     expect(p.hands.length).toBe(2);
     expect(p.hands[0].getScore()).toBe(11); // 7+4
@@ -506,17 +507,17 @@ describe('Table.canSwitch', () => {
     return { table, seat };
   }
 
-  it('returns true during SWITCHING for undecided seat', () => {
+  it('returns true during PLAYING when it is the seat\'s turn and no decision yet', () => {
     const { table, seat } = setup();
+    expect(table.phase).toBe(TablePhase.PLAYING);
     expect(table.canSwitch(seat)).toBe(true);
   });
 
-  it('returns false outside SWITCHING', () => {
+  it('returns false during BETTING phase', () => {
     const table = makeTable([card('7'), card('K'), card('5'), card('4')]);
     const { seat } = addPlayer(table, 'Alice', 500);
     table.startBetting();
     new BettingService().placeBet(table.getPlayer(seat), 50);
-    // Before startRound (BETTING phase): canSwitch is false
     expect(table.canSwitch(seat)).toBe(false);
   });
 });
@@ -548,23 +549,32 @@ describe('Table.playerSwitch', () => {
     expect(p.hands[1].getCards().map(c => c.rank)).toEqual(['K', '5']);
   });
 
-  it('transitions to PLAYING after switch', () => {
+  it('stays in PLAYING phase after switch (already in PLAYING)', () => {
     const { table, seat } = setup([card('7'), card('4')], [card('9'), card('6')], [card('K'), card('2')]);
     table.playerSwitch(seat);
     expect(table.phase).toBe(TablePhase.PLAYING);
   });
 
   it('canSwitch returns false after decision made', () => {
-    // After single-player decides, phase moves to PLAYING (no longer SWITCHING)
     const { table, seat } = setup([card('7'), card('4')], [card('9'), card('6')], [card('K'), card('2'), card('5')]);
     table.playerKeepCards(seat);
     expect(table.canSwitch(seat)).toBe(false);
   });
 
-  it('throws outside SWITCHING phase', () => {
+  it('throws when not in PLAYING phase', () => {
     const table = makeTable([card('7'), card('9'), card('K'), card('4'), card('6'), card('5')]);
     const { seat } = addPlayer(table, 'Alice', 500);
-    expect(() => table.playerSwitch(seat)).toThrow('Not in switching phase');
+    expect(() => table.playerSwitch(seat)).toThrow('Not in playing phase');
+  });
+
+  it('throws when hit attempted before switch/keep decision', () => {
+    const { table, seat } = setup([card('7'), card('4')], [card('9'), card('6')], [card('K'), card('2')]);
+    expect(() => table.playerHit(seat)).toThrow('Must decide to switch or keep cards first');
+  });
+
+  it('throws when stand attempted before switch/keep decision', () => {
+    const { table, seat } = setup([card('7'), card('4')], [card('9'), card('6')], [card('K'), card('2')]);
+    expect(() => table.playerStand(seat)).toThrow('Must decide to switch or keep cards first');
   });
 
   it('switch-to-BJ hand is marked BLACKJACK (scores 21) and auto-skipped', () => {
@@ -637,7 +647,8 @@ describe('Full round: keep cards, player wins hand1', () => {
     ]);
     const { seat } = addPlayer(table, 'Alice', 500);
     dealOut(table, seat);
-    expect(table.phase).toBe(TablePhase.SWITCHING);
+    // Switch decision is embedded in the PLAYING turn — no separate SWITCHING phase.
+    expect(table.phase).toBe(TablePhase.PLAYING);
 
     table.playerKeepCards(seat);
     expect(table.phase).toBe(TablePhase.PLAYING);
@@ -842,8 +853,10 @@ describe('Phase transitions', () => {
 });
 
 // ── Per-turn switch (multiplayer) ─────────────────────────────────────────────
+// Switch/keep is now embedded in each player's PLAYING turn, not a separate phase.
+// Player 1 decides switch/keep, plays both hands, then Player 2 does the same.
 
-describe('Per-turn switch: activeSwitchSeat', () => {
+describe('Per-turn switch: multiplayer flow', () => {
   function makeMultiTable(cards) {
     const shoe = new MockShoe(cards);
     const ruleSet = new GameRuleSet({ numDecks: 1, reshuffleThreshold: 0.75 });
@@ -861,23 +874,21 @@ describe('Per-turn switch: activeSwitchSeat', () => {
     table.startRound();
   }
 
-  it('activeSwitchSeat is the first seat when SWITCHING begins', () => {
-    // 2 players: seats 1 and 2
-    // Deal order (2-player Switch): P1h0, P1h1, P2h0, P2h1, D, P1h0, P1h1, P2h0, P2h1, D(hole)
+  it('starts in PLAYING with activeSeat = first player', () => {
     const table = makeMultiTable([
       card('7'), card('8'), card('9'), card('K'), card('Q'),
       card('4'), card('5'), card('6'), card('J'), card('3'),
-      card('2'), // extra for dealer if needed
+      card('2'),
     ]);
     const { seat: s1 } = addPlayer(table, 'Alice', 500);
     const { seat: s2 } = addPlayer(table, 'Bob', 500);
     dealMulti(table, [s1, s2]);
 
-    expect(table.phase).toBe(TablePhase.SWITCHING);
-    expect(table.activeSwitchSeat).toBe(s1);
+    expect(table.phase).toBe(TablePhase.PLAYING);
+    expect(table.activeSeat).toBe(s1);
   });
 
-  it('canSwitch returns false for non-active switch seat', () => {
+  it('canSwitch is true for active seat, false for waiting seat', () => {
     const table = makeMultiTable([
       card('7'), card('8'), card('9'), card('K'), card('Q'),
       card('4'), card('5'), card('6'), card('J'), card('3'),
@@ -890,24 +901,31 @@ describe('Per-turn switch: activeSwitchSeat', () => {
     expect(table.canSwitch(s2)).toBe(false); // not their turn yet
   });
 
-  it('activeSwitchSeat advances after first player decides', () => {
+  it('after s1 keeps and stands both hands, activeSeat becomes s2 with canSwitch true', () => {
+    // s1: h0=[7,4]=11, h1=[8,5]=13; s2: h0=[9,6]=15, h1=[K,J]=20; D=Q(up),3(hole)
+    // Extra cards for dealer runout
     const table = makeMultiTable([
-      card('7'), card('8'), card('9'), card('K'), card('Q'),
-      card('4'), card('5'), card('6'), card('J'), card('3'),
+      card('7'), card('8'), card('9'), card('K'), card('Q'),  // first deal
+      card('4'), card('5'), card('6'), card('J'), card('3'),  // second deal
+      card('K'), // dealer draws
     ]);
     const { seat: s1 } = addPlayer(table, 'Alice', 500);
     const { seat: s2 } = addPlayer(table, 'Bob', 500);
     dealMulti(table, [s1, s2]);
 
+    // s1 keeps and plays both hands
     table.playerKeepCards(s1);
+    expect(table.activeSeat).toBe(s1);
+    table.playerStand(s1); // stand hand0
+    table.playerStand(s1); // stand hand1
 
-    expect(table.phase).toBe(TablePhase.SWITCHING); // still switching
-    expect(table.activeSwitchSeat).toBe(s2);
-    expect(table.canSwitch(s1)).toBe(false);
+    // Now it's s2's turn with switch decision pending
+    expect(table.activeSeat).toBe(s2);
     expect(table.canSwitch(s2)).toBe(true);
+    expect(table.canSwitch(s1)).toBe(false); // already decided
   });
 
-  it('transitions to PLAYING after last player decides', () => {
+  it('playerSwitch throws when it is not that player\'s turn', () => {
     const table = makeMultiTable([
       card('7'), card('8'), card('9'), card('K'), card('Q'),
       card('4'), card('5'), card('6'), card('J'), card('3'),
@@ -916,59 +934,35 @@ describe('Per-turn switch: activeSwitchSeat', () => {
     const { seat: s2 } = addPlayer(table, 'Bob', 500);
     dealMulti(table, [s1, s2]);
 
+    expect(() => table.playerSwitch(s2)).toThrow('Not this player\'s turn');
+  });
+
+  it('full 2-player round: each decides switch/keep then plays their hands', () => {
+    // s1: h0=[6,4]=10, h1=[7,5]=12; s2: h0=[8,6]=14, h1=[9,J]=19; D=K(up),3(hole)->draws 2->15->draws K->25(bust)
+    const table = makeMultiTable([
+      card('6'), card('7'), card('8'), card('9'), card('K'),  // first deal
+      card('4'), card('5'), card('6'), card('J'), card('3'),  // second deal
+      card('2'), card('K'),                                    // dealer draws 2→15, K→25 (bust)
+    ]);
+    const { seat: s1 } = addPlayer(table, 'Alice', 500);
+    const { seat: s2 } = addPlayer(table, 'Bob', 500);
+    dealMulti(table, [s1, s2]);
+
+    // s1: keep, stand both
     table.playerKeepCards(s1);
+    table.playerStand(s1);
+    table.playerStand(s1);
+
+    // s2: keep, stand both
     table.playerKeepCards(s2);
+    table.playerStand(s2);
+    table.playerStand(s2);
 
-    expect(table.phase).toBe(TablePhase.PLAYING);
-    expect(table.activeSwitchSeat).toBeNull();
-  });
-
-  it('activeSwitchSeat is null after SWITCHING resolves', () => {
-    const table = makeMultiTable([
-      card('7'), card('8'), card('9'), card('K'), card('Q'),
-      card('4'), card('5'), card('6'), card('J'), card('3'),
-    ]);
-    const { seat: s1 } = addPlayer(table, 'Alice', 500);
-    const { seat: s2 } = addPlayer(table, 'Bob', 500);
-    dealMulti(table, [s1, s2]);
-
-    table.playerSwitch(s1);
-    table.playerSwitch(s2);
-
-    expect(table.activeSwitchSeat).toBeNull();
-    expect(table.phase).toBe(TablePhase.PLAYING);
-  });
-
-  it('playerSwitch throws if not the active switch seat', () => {
-    const table = makeMultiTable([
-      card('7'), card('8'), card('9'), card('K'), card('Q'),
-      card('4'), card('5'), card('6'), card('J'), card('3'),
-    ]);
-    const { seat: s1 } = addPlayer(table, 'Alice', 500);
-    const { seat: s2 } = addPlayer(table, 'Bob', 500);
-    dealMulti(table, [s1, s2]);
-
-    // Seat 2 tries to switch before it's their turn
-    expect(() => table.playerSwitch(s2)).toThrow('Not your turn to switch');
-  });
-
-  it('single-player: activeSwitchSeat is set and cleared correctly', () => {
-    const table = makeMultiTable([
-      card('7'), card('9'), card('K'),
-      card('4'), card('6'), card('5'),
-    ]);
-    const { seat } = addPlayer(table, 'Alice', 500);
-    const betting = new BettingService();
-    table.startBetting();
-    betting.placeBet(table.getPlayer(seat), 50);
-    betting.placeSwitchSecondBet(table.getPlayer(seat), 50);
-    table.startRound();
-
-    expect(table.phase).toBe(TablePhase.SWITCHING);
-    expect(table.activeSwitchSeat).toBe(seat);
-
-    table.playerKeepCards(seat);
-    expect(table.phase).toBe(TablePhase.PLAYING);
-    expect(table.activeSwitchSeat).toBeNull();
+    expect(table.phase).toBe(TablePhase.ROUND_RESULT);
+    // Both players beat dealer bust
+    const o1 = table.getOutcomes(s1);
+    const o2 = table.getOutcomes(s2);
+    expect(o1.every(o => o === 'win')).toBe(true);
+    expect(o2.every(o => o === 'win')).toBe(true);
   });
 });
