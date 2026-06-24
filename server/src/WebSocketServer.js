@@ -89,6 +89,7 @@ class WebSocketServer {
 
       if (table.getOccupiedSeats().length === 0 && phase !== TablePhase.WAITING) {
         table.resetToWaiting();
+        this._chatHistory = [];
       } else if (phase === TablePhase.PLAYING) {
         this._broadcastGameState();
       } else if (phase === TablePhase.BETTING) {
