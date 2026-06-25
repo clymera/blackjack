@@ -82,6 +82,7 @@ class WebSocketServer {
   _onDisconnect(socket) {
     const seat = this._tm.getSeat(socket);
     if (seat !== null) {
+      const wasFull = this._tm.table.isFull();
       this._tm.table.removePlayer(seat);
       this._tm.removeConnection(socket);
       this._tm.broadcast('PLAYER_LEFT', { seat });
@@ -96,6 +97,14 @@ class WebSocketServer {
       } else if (phase === TablePhase.BETTING) {
         this._broadcastGameState();
         if (this._allBetsPlaced()) this._startRound();
+      }
+
+      // Push TABLE_STATUS to lobby clients when the table empties (so a
+      // departed player waiting in the lobby sees the table is now free) or
+      // when the table drops below max capacity (so lobby clients that were
+      // blocked know they can now join).
+      if (table.getOccupiedSeats().length === 0 || wasFull) {
+        this._broadcastTableStatus();
       }
     }
   }
@@ -141,6 +150,9 @@ class WebSocketServer {
     });
 
     this._tm.broadcastExcept(socket, 'PLAYER_JOINED', { seat, name: player.name });
+    // Notify lobby clients the moment the table hits capacity so they know
+    // they can no longer join.
+    if (table.isFull()) this._broadcastTableStatus();
 
     if (table.phase === TablePhase.WAITING) {
       table.startBetting();
@@ -505,6 +517,30 @@ class WebSocketServer {
   }
 
   // ── serialization & broadcast ─────────────────────────────────────────────────
+
+  _buildTableStatus() {
+    const table = this._tm.table;
+    return {
+      variant: table.variant.name,
+      variantDescription: table.variant.description,
+      availableVariants: registry.list(),
+      playerCount: table.getOccupiedSeats().length,
+      maxPlayers: table.maxSeats,
+      phase: table.phase,
+    };
+  }
+
+  // Sends TABLE_STATUS to every WebSocket client that does not currently hold
+  // a seat (lobby clients and the player who just left). Seated players are
+  // excluded because the event is only meaningful to the lobby UI.
+  _broadcastTableStatus() {
+    const msg = JSON.stringify({ type: 'EVENT', event: 'TABLE_STATUS', payload: this._buildTableStatus() });
+    this._wss.clients.forEach(client => {
+      if (client.readyState === ws.OPEN && this._tm.getSeat(client) === null) {
+        client.send(msg);
+      }
+    });
+  }
 
   _broadcastGameState() {
     this._tm.broadcast('GAME_STATE', this._buildGameState());
