@@ -249,7 +249,7 @@ describe('WebSocketServer — LEAVE', () => {
 
   afterAll(() => stopServer(httpServer));
 
-  test('LEAVE returns LEFT and removes player from table synchronously', async () => {
+  test('LEAVE sends TABLE_STATUS then LEFT and removes player from table', async () => {
     const client = await openClient(port);
 
     action(client, 'JOIN', { name: 'Leavey' });
@@ -258,9 +258,12 @@ describe('WebSocketServer — LEAVE', () => {
     expect(tableManager.size()).toBe(1);
 
     action(client, 'LEAVE');
-    const msg = await nextMsg(client);
+    // Leaving player receives TABLE_STATUS (now unseated) then LEFT.
+    const msgs = await collectMsgs(client, 2);
 
-    expect(msg.event).toBe('LEFT');
+    expect(msgs[0].event).toBe('TABLE_STATUS');
+    expect(msgs[0].payload.playerCount).toBe(0);
+    expect(msgs[1].event).toBe('LEFT');
     expect(tableManager.size()).toBe(0);
 
     await closeClient(client);
@@ -273,12 +276,121 @@ describe('WebSocketServer — LEAVE', () => {
     await collectMsgs(client, 2); // JOINED + GAME_STATE(BETTING)
 
     action(client, 'LEAVE');
-    await nextMsg(client); // LEFT
+    await collectMsgs(client, 2); // TABLE_STATUS + LEFT
 
     // Table should be back to WAITING with no players.
     expect(tableManager.table.phase).toBe('WAITING');
     expect(tableManager.table.getOccupiedSeats().length).toBe(0);
 
     await closeClient(client);
+  });
+});
+
+describe('WebSocketServer — TABLE_STATUS lobby push', () => {
+  let httpServer, port;
+
+  beforeAll(async () => {
+    ({ httpServer, port } = await startServer());
+  });
+
+  afterAll(() => stopServer(httpServer));
+
+  test('lobby client and departing player receive TABLE_STATUS when table empties', async () => {
+    const gameClient = await openClient(port);
+    action(gameClient, 'JOIN', { name: 'Solo' });
+    await collectMsgs(gameClient, 2); // JOINED + GAME_STATE
+
+    const lobbyClient = await openClient(port);
+
+    action(gameClient, 'LEAVE');
+    // gameClient (unseated, table now empty) → TABLE_STATUS + LEFT
+    // lobbyClient (unseated) → TABLE_STATUS
+    const [gameClientMsgs, lobbyMsg] = await Promise.all([
+      collectMsgs(gameClient, 2),
+      nextMsg(lobbyClient),
+    ]);
+
+    expect(gameClientMsgs[0].event).toBe('TABLE_STATUS');
+    expect(gameClientMsgs[0].payload.playerCount).toBe(0);
+    expect(gameClientMsgs[0].payload.phase).toBe('WAITING');
+    expect(gameClientMsgs[1].event).toBe('LEFT');
+
+    expect(lobbyMsg.event).toBe('TABLE_STATUS');
+    expect(lobbyMsg.payload.playerCount).toBe(0);
+
+    await closeClient(lobbyClient);
+    await closeClient(gameClient);
+  });
+
+  test('TABLE_STATUS is sent when table reaches max capacity', async () => {
+    // Use a 1-seat table to hit capacity with a single join.
+    const hs = http.createServer();
+    const ruleSet = new GameRuleSet({ numDecks: 1, reshuffleThreshold: 0.75 });
+    const shoe = new Shoe(ruleSet.numDecks, ruleSet.reshuffleThreshold);
+    const { Table } = require('../domain/Table');
+    const tinyTable = new Table({ shoe, ruleSet, maxSeats: 1 });
+    const { TableManager: TM } = require('../TableManager');
+    const tm = new TM(tinyTable);
+    new WebSocketServer({ httpServer: hs, tableManager: tm });
+    await new Promise(r => hs.listen(0, r));
+    const pp = hs.address().port;
+
+    const lobbyClient = await openClient(pp);
+    const gameClient = await openClient(pp);
+
+    action(gameClient, 'JOIN', { name: 'Max' });
+    // gameClient gets JOINED + GAME_STATE; lobbyClient gets TABLE_STATUS (table full)
+    const [gameClientMsgs, lobbyMsg] = await Promise.all([
+      collectMsgs(gameClient, 2),
+      nextMsg(lobbyClient),
+    ]);
+
+    expect(gameClientMsgs[0].event).toBe('JOINED');
+    expect(lobbyMsg.event).toBe('TABLE_STATUS');
+    expect(lobbyMsg.payload.playerCount).toBe(1);
+    expect(lobbyMsg.payload.playerCount).toBe(lobbyMsg.payload.maxPlayers);
+
+    await closeClient(lobbyClient);
+    await closeClient(gameClient);
+    await stopServer(hs);
+  });
+
+  test('TABLE_STATUS is NOT sent on non-full, non-empty player count changes', async () => {
+    const client1 = await openClient(port);
+    const client2 = await openClient(port);
+
+    action(client1, 'JOIN', { name: 'P1' });
+    await collectMsgs(client1, 2); // JOINED + GAME_STATE (table 0→1, not full)
+
+    // client2 joins (table 1→2, not full) — client1 gets PLAYER_JOINED only (no TABLE_STATUS)
+    const c1JoinProm = collectMsgs(client1, 1);
+    action(client2, 'JOIN', { name: 'P2' });
+    const [c2JoinMsgs, [c1JoinMsg]] = await Promise.all([
+      collectMsgs(client2, 2), // JOINED + GAME_STATE for client2
+      c1JoinProm,
+    ]);
+    expect(c2JoinMsgs[0].event).toBe('JOINED');
+    expect(c1JoinMsg.event).toBe('PLAYER_JOINED'); // no TABLE_STATUS
+
+    // client2 leaves (table 2→1, not empty, wasn't full) — no TABLE_STATUS.
+    // Pre-register listener on client1 before triggering leave to avoid race.
+    const c1LeaveProm = collectMsgs(client1, 2); // PLAYER_LEFT + GAME_STATE
+    action(client2, 'LEAVE');
+    const [c2LeaveMsg, c1LeaveMsgs] = await Promise.all([
+      nextMsg(client2), // LEFT only (no TABLE_STATUS since table not empty)
+      c1LeaveProm,
+    ]);
+    expect(c2LeaveMsg.event).toBe('LEFT');
+    expect(c1LeaveMsgs.every(m => m.event !== 'TABLE_STATUS')).toBe(true);
+
+    // client1 leaves (table 1→0 = empty) — TABLE_STATUS IS sent before LEFT
+    action(client1, 'LEAVE');
+    const c1FinalMsgs = await collectMsgs(client1, 2); // TABLE_STATUS + LEFT
+    expect(c1FinalMsgs[0].event).toBe('TABLE_STATUS');
+    expect(c1FinalMsgs[0].payload.playerCount).toBe(0);
+    expect(c1FinalMsgs[1].event).toBe('LEFT');
+
+    await closeClient(client1);
+    await closeClient(client2);
   });
 });
