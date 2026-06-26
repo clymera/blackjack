@@ -10,7 +10,7 @@ export default function App() {
     screen, connected, gameState, roundResult, reshuffled, hint, localSeat, preRoundBalance,
     joinError, join, buyChips, placeBet, sitOut, hit, stand, doubleDown, split,
     requestHint, switchCards, keepCards, requestSwitchHint, newRound, leaveTable,
-    tableInfo, tableInfoError, fetchTableInfo, chatMessages, sendChat,
+    tableInfo, tableInfoError, fetchTableInfo, chatMessages, sendChat, disconnectedSeats, goBack,
   } = useGameState();
 
   function handleJoin(name, variant, showCount) {
@@ -41,6 +41,7 @@ export default function App() {
       preRoundBalance={preRoundBalance}
       showCardCount={showCardCount}
       chatMessages={chatMessages}
+      disconnectedSeats={disconnectedSeats}
       onSendChat={sendChat}
       onBuyChips={buyChips}
       onPlaceBet={placeBet}
@@ -55,6 +56,7 @@ export default function App() {
       onSwitchHint={requestSwitchHint}
       onNewRound={newRound}
       onLeave={leaveTable}
+      onBack={goBack}
     />
   );
 }

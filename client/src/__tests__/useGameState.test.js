@@ -15,6 +15,7 @@ jest.mock('../hooks/useWebSocket', () => ({
     connected: true,
     sendMessage: mockSendMessage,
     setListener: mockSetListener,
+    setOnConnect: jest.fn(),
   }),
 }));
 

@@ -1,3 +1,4 @@
+import { useState, useEffect } from 'react';
 import { HandDisplay } from './HandDisplay';
 import { ScoreBadge } from './ScoreBadge';
 import { BetDisplay } from './BetDisplay';
@@ -7,6 +8,29 @@ const STATUS_BADGES = {
   blackjack: { label: 'Blackjack', bg: '#b8860b' },
   standing:  { label: 'Standing',  bg: '#1a3a5c' },
 };
+
+function TurnCountdown({ deadline }) {
+  const [secsLeft, setSecsLeft] = useState(null);
+
+  useEffect(() => {
+    if (!deadline) { setSecsLeft(null); return; }
+    const tick = () => {
+      const s = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setSecsLeft(s);
+    };
+    tick();
+    const id = setInterval(tick, 500);
+    return () => clearInterval(id);
+  }, [deadline]);
+
+  if (secsLeft === null) return null;
+  const color = secsLeft <= 5 ? '#f44336' : secsLeft <= 10 ? '#ff9800' : '#4caf50';
+  return (
+    <span style={{ fontSize: '0.7rem', color, fontWeight: 'bold', marginLeft: '0.4rem' }}>
+      {secsLeft}s
+    </span>
+  );
+}
 
 function SingleHand({ hand, isActiveHand, isSplit }) {
   // Only show per-hand status badge inside split hands — single-hand badge lives in the header.
@@ -50,7 +74,7 @@ function SingleHand({ hand, isActiveHand, isSplit }) {
   );
 }
 
-export function PlayerSeat({ player, isActive, isLocal }) {
+export function PlayerSeat({ player, isActive, isLocal, turnDeadline, isDisconnected }) {
   const hasSplit = player.hands && player.hands.length > 1;
 
   // For single-hand players, synthesise a hand object from top-level fields
@@ -93,6 +117,17 @@ export function PlayerSeat({ player, isActive, isLocal }) {
             {STATUS_BADGES[player.status].label}
           </span>
         )}
+        {isDisconnected && (
+          <span style={{ fontSize: '0.65rem', padding: '0.1rem 0.35rem', background: '#555', borderRadius: '4px', color: '#ccc' }}>
+            disconnected
+          </span>
+        )}
+        {player.isInactive && !isDisconnected && (
+          <span style={{ fontSize: '0.65rem', padding: '0.1rem 0.35rem', background: '#5a3a00', borderRadius: '4px', color: '#ffa726' }}>
+            inactive
+          </span>
+        )}
+        {isActive && turnDeadline && <TurnCountdown deadline={turnDeadline} />}
       </div>
 
       {player.sittingOut ? (
