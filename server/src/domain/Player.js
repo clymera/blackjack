@@ -18,6 +18,7 @@ class Player {
     this.chipBalance = 0;
     this.totalBought = 0;
     this.sittingOut = false;
+    this.isInactive = false;
   }
 
   // Returns the currently active hand — game logic that needs to operate on a

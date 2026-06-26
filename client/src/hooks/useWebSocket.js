@@ -5,12 +5,16 @@ export function useWebSocket(url) {
   const wsRef = useRef(null);
   const listenerRef = useRef(null);
   const reconnectTimer = useRef(null);
+  const onConnectRef = useRef(null);
 
   const connect = useCallback(() => {
     const socket = new WebSocket(url);
     wsRef.current = socket;
 
-    socket.onopen = () => setConnected(true);
+    socket.onopen = () => {
+      setConnected(true);
+      onConnectRef.current?.();
+    };
 
     socket.onmessage = (e) => {
       try {
@@ -45,5 +49,9 @@ export function useWebSocket(url) {
     listenerRef.current = fn;
   }, []);
 
-  return { connected, sendMessage, setListener };
+  const setOnConnect = useCallback((fn) => {
+    onConnectRef.current = fn;
+  }, []);
+
+  return { connected, sendMessage, setListener, setOnConnect };
 }

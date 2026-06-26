@@ -119,7 +119,7 @@ export function ResultBanner({ myResult, dealerScore, playerName, preRoundBalanc
 
 // ── Main GameTable ────────────────────────────────────────────────────────────
 
-export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat, preRoundBalance, showCardCount, chatMessages, onSendChat, onBuyChips, onPlaceBet, onSitOut, onHit, onStand, onDoubleDown, onSplit, onHint, onSwitch, onKeep, onSwitchHint, onNewRound, onLeave }) {
+export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat, preRoundBalance, showCardCount, chatMessages, disconnectedSeats, onSendChat, onBuyChips, onPlaceBet, onSitOut, onHit, onStand, onDoubleDown, onSplit, onHint, onSwitch, onKeep, onSwitchHint, onNewRound, onLeave, onBack }) {
   const isMobile = useIsMobile();
 
   if (!gameState || gameState.phase === 'WAITING') {
@@ -131,7 +131,7 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
     );
   }
 
-  const { players, dealer, phase, shoeInfo, activeSeat, canDoubleDown, canAffordDouble, isFreeDouble, canSplit, canAffordSplit, isFreeSplit, switchDecisions, variant } = gameState;
+  const { players, dealer, phase, shoeInfo, activeSeat, canDoubleDown, canAffordDouble, isFreeDouble, canSplit, canAffordSplit, isFreeSplit, switchDecisions, variant, turnDeadline } = gameState;
 
   const isBetting       = phase === 'BETTING';
   const isRoundOver     = phase === 'ROUND_RESULT';
@@ -165,6 +165,8 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
 
   const me = displayPlayers.find(p => p.seat === localSeat) ?? displayPlayers[0];
   const showOutOfChips = isRoundOver && (me?.chipBalance ?? 0) === 0;
+  const meIsInactive = me?.isInactive ?? false;
+  const meSittingOut = me?.sittingOut ?? false;
 
   const sidebar = (
     <div style={isMobile
@@ -212,6 +214,7 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
             onPlaceBet={onPlaceBet}
             onSitOut={onSitOut}
             onLeave={onLeave}
+            onBack={onBack}
             isMobile={isMobile}
           />
         ) : (
@@ -226,6 +229,41 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
               <DealerArea dealer={dealer} />
             </div>
 
+            {meIsInactive && meSittingOut && (
+              <div style={{
+                marginBottom: '1rem',
+                padding: '0.75rem 1rem',
+                background: '#1a1000',
+                border: '1px solid #5a3a00',
+                borderRadius: '6px',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '1rem',
+                flexWrap: 'wrap',
+              }}>
+                <span style={{ color: '#ffa726', fontSize: '0.9rem' }}>
+                  You were marked inactive. You&apos;ll sit out until the round ends.
+                </span>
+                {onBack && (
+                  <button
+                    onClick={onBack}
+                    style={{
+                      padding: '0.4rem 1.2rem',
+                      background: '#1a5c1a',
+                      border: '1px solid #3d8b3d',
+                      borderRadius: '4px',
+                      color: '#fff',
+                      cursor: 'pointer',
+                      fontSize: '0.85rem',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    I&apos;m Back
+                  </button>
+                )}
+              </div>
+            )}
+
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
               {displayPlayers.map(p => (
                 <PlayerSeat
@@ -233,6 +271,8 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
                   player={p}
                   isActive={p.seat === activeSeat}
                   isLocal={p.seat === localSeat}
+                  turnDeadline={p.seat === activeSeat ? turnDeadline : null}
+                  isDisconnected={disconnectedSeats?.has(p.seat) ?? false}
                 />
               ))}
             </div>

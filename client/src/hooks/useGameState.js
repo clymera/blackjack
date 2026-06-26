@@ -3,9 +3,10 @@ import { useWebSocket } from './useWebSocket';
 
 const WS_URL = import.meta.env.VITE_WS_URL || 'ws://localhost:8080';
 const API_URL = WS_URL.replace('wss://', 'https://').replace('ws://', 'http://');
+const TOKEN_KEY = 'bj_session_token';
 
 export function useGameState() {
-  const { connected, sendMessage, setListener } = useWebSocket(WS_URL);
+  const { connected, sendMessage, setListener, setOnConnect } = useWebSocket(WS_URL);
   const [screen, setScreen] = useState('lobby');
   const [joinError, setJoinError] = useState(null);
   const [gameState, setGameState] = useState(null);
@@ -17,14 +18,12 @@ export function useGameState() {
   const [tableInfo, setTableInfo] = useState(null);
   const [tableInfoError, setTableInfoError] = useState(null);
   const [chatMessages, setChatMessages] = useState([]);
+  const [disconnectedSeats, setDisconnectedSeats] = useState(new Set());
   const reshuffleTimer = useRef(null);
   const localSeatRef = useRef(null);
   const prevPhaseRef = useRef(null);
   const prevConnectedRef = useRef(false);
   const screenRef = useRef('lobby');
-  // Tracks whether preRoundBalance was captured via the PLAYING transition for
-  // the current round. False means the round bypassed PLAYING (e.g., dealer BJ
-  // in DDM), so we reconstruct it from the ROUND_RESULT handResults instead.
   const preRoundSetRef = useRef(false);
 
   const fetchTableInfo = useCallback(async () => {
@@ -39,17 +38,10 @@ export function useGameState() {
     }
   }, []);
 
-  // Fetch table info once on mount to populate the lobby.
   useEffect(() => { fetchTableInfo(); }, [fetchTableInfo]);
 
-  // Keep screenRef in sync so the reconnect effect can read it without
-  // adding screen as a dependency (which would re-register the effect on
-  // every navigation).
   useEffect(() => { screenRef.current = screen; }, [screen]);
 
-  // On reconnection, re-fetch table info so the lobby shows current state.
-  // TABLE_STATUS pushes keep the lobby live, but a reconnecting client may
-  // have missed updates that occurred while disconnected.
   useEffect(() => {
     if (connected && !prevConnectedRef.current && screenRef.current === 'lobby') {
       fetchTableInfo();
@@ -57,34 +49,65 @@ export function useGameState() {
     prevConnectedRef.current = connected;
   }, [connected, fetchTableInfo]);
 
+  // On every WebSocket (re)connect: attempt REJOIN if we have a saved token and
+  // were in-game. The server responds with RECONNECTED or SESSION_EXPIRED.
+  useEffect(() => {
+    setOnConnect(() => {
+      const token = localStorage.getItem(TOKEN_KEY);
+      if (token && screenRef.current === 'game') {
+        sendMessage('REJOIN', { token });
+      }
+    });
+  }, [setOnConnect, sendMessage]);
+
   useEffect(() => {
     setListener((msg) => {
       switch (msg.event) {
       case 'JOINED':
+        localStorage.setItem(TOKEN_KEY, msg.payload.token);
         setScreen('game');
         setJoinError(null);
         setLocalSeat(msg.payload.seat);
         localSeatRef.current = msg.payload.seat;
         setChatMessages(msg.payload.chatHistory ?? []);
+        setDisconnectedSeats(new Set());
         break;
+
+      case 'RECONNECTED':
+        // Fresh token issued after successful rejoin
+        localStorage.setItem(TOKEN_KEY, msg.payload.token);
+        setScreen('game');
+        setJoinError(null);
+        setLocalSeat(msg.payload.seat);
+        localSeatRef.current = msg.payload.seat;
+        if (msg.payload.gameState) {
+          setGameState(msg.payload.gameState);
+          prevPhaseRef.current = msg.payload.gameState.phase;
+        }
+        setChatMessages(msg.payload.chatHistory ?? []);
+        break;
+
+      case 'SESSION_EXPIRED':
+        localStorage.removeItem(TOKEN_KEY);
+        setScreen('lobby');
+        setGameState(null);
+        setJoinError('Session expired — please rejoin.');
+        fetchTableInfo();
+        break;
+
       case 'ERROR':
         setJoinError(msg.payload.message);
         break;
+
       case 'GAME_STATE': {
         const gs = msg.payload;
         setGameState(gs);
         setHint(null);
         if (gs.phase !== 'ROUND_RESULT' && gs.phase !== 'ENDED') setRoundResult(null);
-        // Reset at the start of each new betting phase (client never sees WAITING
-        // because the server transitions WAITING→BETTING before broadcasting).
         if (gs.phase === 'BETTING' || gs.phase === 'WAITING') {
           setPreRoundBalance(null);
           preRoundSetRef.current = false;
         }
-        // Capture preRoundBalance on the transition INTO SWITCHING (for Blackjack Switch)
-        // or INTO PLAYING. Use total bets across all hands (switch has two equal bets).
-        // Re-capturing on every update during the round is wrong: after a split,
-        // chipBalance drops by the split-bet but currentBet reflects only bets[0].
         const isFirstActivePhase =
           (gs.phase === 'PLAYING' && prevPhaseRef.current !== 'PLAYING' && prevPhaseRef.current !== 'SWITCHING') ||
           (gs.phase === 'SWITCHING' && prevPhaseRef.current !== 'SWITCHING');
@@ -99,48 +122,71 @@ export function useGameState() {
         prevPhaseRef.current = gs.phase;
         break;
       }
+
       case 'ROUND_RESULT': {
         setRoundResult(msg.payload);
         setHint(null);
-        // If the round bypassed PLAYING (dealer BJ with no player actions),
-        // preRoundBalance was never set for this round. Reconstruct it from
-        // the settled hand data so the displayed net change is correct.
         if (!preRoundSetRef.current) {
           const meOutcome = msg.payload.outcomes?.find(o => o.seat === localSeatRef.current);
           if (meOutcome?.handResults?.length) {
             const netGain = meOutcome.handResults.reduce((total, h) => {
               const freeBet = h.freeBetAmount || 0;
               const realBet = h.bet - freeBet;
-              // Net change vs pre-round: win/BJ measured on full bet; lose only costs realBet.
               if (h.outcome === 'win')       return total + h.bet;
               if (h.outcome === 'blackjack') return total + Math.floor(h.bet * 1.5);
               if (h.outcome === 'lose')      return total - realBet;
-              return total; // push: net 0
+              return total;
             }, 0);
             setPreRoundBalance(meOutcome.chipBalance - netGain);
           }
         }
         break;
       }
+
       case 'HINT_RESPONSE':
         setHint(msg.payload);
         break;
+
       case 'SHOE_RESHUFFLED':
         setReshuffled(true);
         clearTimeout(reshuffleTimer.current);
         reshuffleTimer.current = setTimeout(() => setReshuffled(false), 3000);
         break;
+
       case 'CHAT_MESSAGE':
         setChatMessages(prev => {
           const next = [...prev, msg.payload];
           return next.length > 20 ? next.slice(-20) : next;
         });
         break;
+
       case 'TABLE_STATUS':
         setTableInfo(msg.payload);
         setTableInfoError(null);
         break;
+
+      case 'PLAYER_DISCONNECTED':
+        setDisconnectedSeats(prev => new Set([...prev, msg.payload.seat]));
+        break;
+
+      case 'PLAYER_RECONNECTED':
+        setDisconnectedSeats(prev => {
+          const next = new Set(prev);
+          next.delete(msg.payload.seat);
+          return next;
+        });
+        break;
+
+      case 'PLAYER_LEFT':
+        setDisconnectedSeats(prev => {
+          const next = new Set(prev);
+          next.delete(msg.payload.seat);
+          return next;
+        });
+        break;
+
       case 'LEFT':
+        localStorage.removeItem(TOKEN_KEY);
         setScreen('lobby');
         setGameState(null);
         setRoundResult(null);
@@ -148,11 +194,12 @@ export function useGameState() {
         setLocalSeat(null);
         localSeatRef.current = null;
         prevPhaseRef.current = null;
+        setDisconnectedSeats(new Set());
         fetchTableInfo();
         break;
       }
     });
-  }, [setListener]);
+  }, [setListener, fetchTableInfo]);
 
   return {
     screen,
@@ -167,6 +214,7 @@ export function useGameState() {
     tableInfo,
     tableInfoError,
     chatMessages,
+    disconnectedSeats,
     fetchTableInfo,
     join: (name, variant) => {
       setJoinError(null);
@@ -186,5 +234,6 @@ export function useGameState() {
     newRound: () => { setRoundResult(null); setHint(null); sendMessage('NEW_ROUND'); },
     leaveTable: () => sendMessage('LEAVE'),
     sendChat: (message) => sendMessage('CHAT', { message }),
+    goBack: () => sendMessage('BACK'),
   };
 }
