@@ -106,3 +106,45 @@ describe('PlayerSeat — active highlight', () => {
     expect(seat).toHaveStyle({ borderColor: '#2a2a3e' });
   });
 });
+
+describe('PlayerSeat — inactivity and disconnect badges', () => {
+  test('shows disconnected badge when isDisconnected=true', () => {
+    render(<PlayerSeat player={makePlayer()} isActive={false} isLocal={false} isDisconnected={true} />);
+    expect(screen.getByText('disconnected')).toBeInTheDocument();
+  });
+
+  test('does not show disconnected badge when isDisconnected=false', () => {
+    render(<PlayerSeat player={makePlayer()} isActive={false} isLocal={false} isDisconnected={false} />);
+    expect(screen.queryByText('disconnected')).not.toBeInTheDocument();
+  });
+
+  test('shows inactive badge when player.isInactive=true and not disconnected', () => {
+    render(<PlayerSeat player={makePlayer({ isInactive: true })} isActive={false} isLocal={false} isDisconnected={false} />);
+    expect(screen.getByText('inactive')).toBeInTheDocument();
+  });
+
+  test('does not show inactive badge when isDisconnected=true (disconnected takes precedence visually)', () => {
+    render(<PlayerSeat player={makePlayer({ isInactive: true })} isActive={false} isLocal={false} isDisconnected={true} />);
+    expect(screen.queryByText('inactive')).not.toBeInTheDocument();
+    expect(screen.getByText('disconnected')).toBeInTheDocument();
+  });
+});
+
+describe('PlayerSeat — TurnCountdown', () => {
+  test('shows countdown seconds when isActive and turnDeadline provided', () => {
+    const deadline = Date.now() + 20000;
+    render(<PlayerSeat player={makePlayer()} isActive={true} isLocal={false} turnDeadline={deadline} />);
+    expect(screen.getByText(/^\d+s$/)).toBeInTheDocument();
+  });
+
+  test('does not show countdown when turnDeadline is null', () => {
+    render(<PlayerSeat player={makePlayer()} isActive={true} isLocal={false} turnDeadline={null} />);
+    expect(screen.queryByText(/^\d+s$/)).not.toBeInTheDocument();
+  });
+
+  test('does not show countdown when not the active player', () => {
+    const deadline = Date.now() + 20000;
+    render(<PlayerSeat player={makePlayer()} isActive={false} isLocal={false} turnDeadline={deadline} />);
+    expect(screen.queryByText(/^\d+s$/)).not.toBeInTheDocument();
+  });
+});
