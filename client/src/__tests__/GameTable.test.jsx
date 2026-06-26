@@ -132,7 +132,7 @@ describe('GameTable — PLAYING phase', () => {
     expect(screen.getByRole('button', { name: /i'm back/i })).toBeInTheDocument();
   });
 
-  test("calls onBack when I'm Back button clicked", () => {
+  test('calls onBack when I\'m Back button clicked', () => {
     const onBack = jest.fn();
     const gs = makeGameState('PLAYING',
       { isInactive: true, sittingOut: true, currentBet: 0, cards: [], score: 0, hands: [], status: null },
