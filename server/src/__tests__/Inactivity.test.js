@@ -92,28 +92,6 @@ function collectMsgs(client, count) {
   });
 }
 
-// Drain messages from a client until no new message arrives within `idleMs`.
-// Returns all collected messages.
-function drainFor(client, idleMs) {
-  return new Promise(resolve => {
-    const msgs = [];
-    let timer = null;
-    const reset = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        client.removeListener('message', onMsg);
-        resolve(msgs);
-      }, idleMs);
-    };
-    const onMsg = (data) => {
-      msgs.push(JSON.parse(data));
-      reset();
-    };
-    client.on('message', onMsg);
-    reset();
-  });
-}
-
 // P1=K+5(15), P2=7+9(16), Dealer=8+4→K (bust)
 function twoPlayerShoe() {
   return makeStackedShoe([
@@ -213,7 +191,7 @@ describe('Inactivity — session token', () => {
 
 describe('Inactivity — betting timeout', () => {
   test('player who does not bet in time is auto-sat-out and marked inactive', async () => {
-    const { httpServer, tableManager, port } = await startServer(twoPlayerShoe());
+    const { httpServer, port } = await startServer(twoPlayerShoe());
     const { p1, p2 } = await setupTwoPlayers(port);
 
     // P1 bets. Drain the immediate GAME_STATE(BETTING) first, then wait for timer events.
@@ -223,7 +201,7 @@ describe('Inactivity — betting timeout', () => {
     // After draining, register for PLAYER_INACTIVE + GAME_STATE(PLAYING) from P2's timeout.
     const p1after = collectMsgs(p1, 2);
     const p2after = collectMsgs(p2, 2);
-    const [msgs1, msgs2] = await Promise.all([p1after, p2after]);
+    const [msgs1] = await Promise.all([p1after, p2after]);
 
     const inactive1 = msgs1.find(m => m.event === 'PLAYER_INACTIVE');
     expect(inactive1).toBeDefined();
@@ -301,7 +279,7 @@ describe('Inactivity — playing timeout', () => {
     const p1after = collectMsgs(p1, 2);
     const p2after = collectMsgs(p2, 2);
 
-    const [msgs1, msgs2] = await Promise.all([p1after, p2after]);
+    const [msgs1] = await Promise.all([p1after, p2after]);
 
     const inactive = msgs1.find(m => m.event === 'PLAYER_INACTIVE');
     expect(inactive).toBeDefined();
@@ -332,7 +310,7 @@ describe('Inactivity — sole player removal', () => {
     await collectMsgs(client, 2); // JOINED + GAME_STATE(BETTING)
 
     // Inactivity fires → PLAYER_INACTIVE + GAME_STATE + LEFT (sole inactive check removes player)
-    const [inactive, _gs, left] = await collectMsgs(client, 3);
+    const [inactive,, left] = await collectMsgs(client, 3);
     expect(inactive.event).toBe('PLAYER_INACTIVE');
     expect(left.event).toBe('LEFT');
 
@@ -348,7 +326,7 @@ describe('Inactivity — sole player removal', () => {
 
 describe('Inactivity — disconnect seat hold', () => {
   test('P2 receives PLAYER_DISCONNECTED when P1 disconnects; seat is held', async () => {
-    const { httpServer, tableManager, port } = await startServer(twoPlayerShoe());
+    const { httpServer, tableManager: tm, port } = await startServer(twoPlayerShoe());
     const { p1, p2 } = await setupTwoPlayers(port);
 
     // Register listener BEFORE disconnect so we catch the first message
@@ -360,14 +338,14 @@ describe('Inactivity — disconnect seat hold', () => {
     expect(disconnMsg.payload.name).toBe('Alice');
 
     // Seat 1 should still be held
-    expect(tableManager.table.getOccupiedSeats()).toContain(1);
+    expect(tm.table.getOccupiedSeats()).toContain(1);
 
     p2.close();
     await stopServer(httpServer);
   });
 
   test('player can rejoin with token before inactivity fires', async () => {
-    const { httpServer, tableManager, port } = await startServer(twoPlayerShoe());
+    const { httpServer, port } = await startServer(twoPlayerShoe());
     const { p1, p2, token1 } = await setupTwoPlayers(port);
 
     // P1 disconnects
