@@ -94,9 +94,13 @@ describe('JoinAndSitOut — join during PLAYING', () => {
     p1 = await openClient(port);
     p2 = await openClient(port);
 
-    // P1 joins → BETTING auto-starts
+    // P1 joins empty table → p2 (unseated) receives TABLE_STATUS. Drain it.
+    const p2StatusDrain = collectMsgs(p2, 1);
     action(p1, 'JOIN', { name: 'Alice' });
-    await collectMsgs(p1, 2); // JOINED + GAME_STATE(BETTING)
+    await Promise.all([
+      collectMsgs(p1, 2), // JOINED + GAME_STATE(BETTING)
+      p2StatusDrain,      // TABLE_STATUS (drain from p2 buffer)
+    ]);
     action(p1, 'BUY_CHIPS', { amount: 500 });
     await collectMsgs(p1, 1); // GAME_STATE(BETTING)
     action(p1, 'PLACE_BET', { amount: 10 });
