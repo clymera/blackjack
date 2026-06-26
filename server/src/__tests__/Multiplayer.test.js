@@ -82,11 +82,17 @@ async function joinBothClients(client1, client2, port) {
   client1 = client1 || await openClient(port);
   client2 = client2 || await openClient(port);
 
+  // client2 is unseated when client1 joins an empty table, so it receives
+  // TABLE_STATUS. Drain it before client2 sends its own JOIN.
+  const p2StatusDrain = collectMsgs(client2, 1);
   action(client1, 'JOIN', { name: 'Alice' });
-  await collectMsgs(client1, 2); // JOINED + GAME_STATE(BETTING) auto-start
+  await Promise.all([
+    collectMsgs(client1, 2), // JOINED + GAME_STATE(BETTING)
+    p2StatusDrain,           // TABLE_STATUS (empty→1 player)
+  ]);
   const p1W = collectMsgs(client1, 1); // PLAYER_JOINED
   action(client2, 'JOIN', { name: 'Bob' });
-  await collectMsgs(client2, 2); // JOINED + GAME_STATE(BETTING)
+  await collectMsgs(client2, 2); // JOINED + GAME_STATE(BETTING) (1→2, no TABLE_STATUS)
   await p1W;
 }
 
@@ -145,8 +151,14 @@ describe('Multiplayer — join flow', () => {
   });
 
   test('first player receives JOINED with seat and shoeInfo', async () => {
+    // client2 is unseated when client1 joins the empty table → gets TABLE_STATUS.
+    // Drain it concurrently to avoid polluting client2's buffer for the next test.
+    const p2StatusDrain = collectMsgs(client2, 1);
     action(client1, 'JOIN', { name: 'Alice' });
-    const [joined] = await collectMsgs(client1, 2); // JOINED + GAME_STATE(BETTING)
+    const [[joined]] = await Promise.all([
+      collectMsgs(client1, 2), // JOINED + GAME_STATE(BETTING)
+      p2StatusDrain,           // TABLE_STATUS (drain)
+    ]);
     expect(joined.event).toBe('JOINED');
     expect(joined.payload.seat).toBe(1);
     expect(joined.payload.name).toBe('Alice');
@@ -154,6 +166,7 @@ describe('Multiplayer — join flow', () => {
   });
 
   test('second player receives JOINED; first player receives PLAYER_JOINED', async () => {
+    // client2 joins (table 1→2, not empty) — no TABLE_STATUS. Buffer is clean.
     const p1Waiter = collectMsgs(client1, 1); // will receive PLAYER_JOINED
     action(client2, 'JOIN', { name: 'Bob' });
     const [c2msgs, [playerJoined]] = await Promise.all([
@@ -177,11 +190,16 @@ describe('Multiplayer — join flow', () => {
     const pp = hs.address().port;
     const ca = await openClient(pp);
     const cb = await openClient(pp);
+    // cb is unseated when ca joins empty table → gets TABLE_STATUS. Drain it.
+    const cbStatusDrain = collectMsgs(cb, 1);
     action(ca, 'JOIN', { name: 'Eve' });
-    await collectMsgs(ca, 2); // JOINED + GAME_STATE(BETTING)
+    await Promise.all([
+      collectMsgs(ca, 2), // JOINED + GAME_STATE(BETTING)
+      cbStatusDrain,      // TABLE_STATUS (drain)
+    ]);
     const caWait = collectMsgs(ca, 1); // PLAYER_JOINED
     action(cb, 'JOIN', { name: 'Frank' });
-    const [joined] = await collectMsgs(cb, 2); // JOINED + GAME_STATE(BETTING)
+    const [joined] = await collectMsgs(cb, 2); // JOINED + GAME_STATE(BETTING) (1→2, no TABLE_STATUS)
     await caWait;
     expect(joined.payload.players).toHaveLength(2);
     expect(joined.payload.players.map(p => p.name)).toContain('Eve');

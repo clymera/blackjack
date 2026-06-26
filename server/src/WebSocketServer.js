@@ -128,7 +128,8 @@ class WebSocketServer {
     }
 
     // First joiner may request a variant while the table is still empty.
-    if (variant && table.phase === TablePhase.WAITING && table.getOccupiedSeats().length === 0) {
+    const wasEmpty = table.getOccupiedSeats().length === 0;
+    if (variant && table.phase === TablePhase.WAITING && wasEmpty) {
       const v = registry.get(variant);
       if (v) table.setVariant(v);
     }
@@ -150,9 +151,10 @@ class WebSocketServer {
     });
 
     this._tm.broadcastExcept(socket, 'PLAYER_JOINED', { seat, name: player.name });
-    // Notify lobby clients the moment the table hits capacity so they know
-    // they can no longer join.
-    if (table.isFull()) this._broadcastTableStatus();
+    // Notify lobby clients when the table first becomes occupied (so they see the
+    // chosen variant and updated count) or when it hits capacity (so they know
+    // they can no longer join).
+    if (wasEmpty || table.isFull()) this._broadcastTableStatus();
 
     if (table.phase === TablePhase.WAITING) {
       table.startBetting();

@@ -295,6 +295,29 @@ describe('WebSocketServer — TABLE_STATUS lobby push', () => {
 
   afterAll(() => stopServer(httpServer));
 
+  test('lobby client receives TABLE_STATUS when first player joins (empty→1)', async () => {
+    const lobbyClient = await openClient(port);
+    const gameClient = await openClient(port);
+
+    // gameClient joins empty table → lobbyClient (unseated) gets TABLE_STATUS
+    action(gameClient, 'JOIN', { name: 'First' });
+    const [gameClientMsgs, lobbyMsg] = await Promise.all([
+      collectMsgs(gameClient, 2), // JOINED + GAME_STATE
+      nextMsg(lobbyClient),       // TABLE_STATUS (empty→1)
+    ]);
+
+    expect(gameClientMsgs[0].event).toBe('JOINED');
+    expect(lobbyMsg.event).toBe('TABLE_STATUS');
+    expect(lobbyMsg.payload.playerCount).toBe(1);
+    expect(typeof lobbyMsg.payload.variant).toBe('string');
+
+    // Clean up
+    action(gameClient, 'LEAVE');
+    await collectMsgs(gameClient, 2); // TABLE_STATUS + LEFT
+    await closeClient(lobbyClient);
+    await closeClient(gameClient);
+  });
+
   test('lobby client and departing player receive TABLE_STATUS when table empties', async () => {
     const gameClient = await openClient(port);
     action(gameClient, 'JOIN', { name: 'Solo' });
@@ -355,14 +378,21 @@ describe('WebSocketServer — TABLE_STATUS lobby push', () => {
     await stopServer(hs);
   });
 
-  test('TABLE_STATUS is NOT sent on non-full, non-empty player count changes', async () => {
+  test('TABLE_STATUS is NOT sent on intermediate player count changes (1→2, 2→1)', async () => {
     const client1 = await openClient(port);
     const client2 = await openClient(port);
 
+    // client1 joins empty table (0→1) — TABLE_STATUS IS sent to unseated client2.
+    // Drain it so client2's buffer is clean before the intermediate-change assertions.
+    const c2StatusDrain = collectMsgs(client2, 1);
     action(client1, 'JOIN', { name: 'P1' });
-    await collectMsgs(client1, 2); // JOINED + GAME_STATE (table 0→1, not full)
+    await Promise.all([
+      collectMsgs(client1, 2), // JOINED + GAME_STATE
+      c2StatusDrain,           // TABLE_STATUS (empty→1, expected)
+    ]);
 
-    // client2 joins (table 1→2, not full) — client1 gets PLAYER_JOINED only (no TABLE_STATUS)
+    // client2 joins (table 1→2, intermediate) — client1 gets PLAYER_JOINED only.
+    // No TABLE_STATUS to either client.
     const c1JoinProm = collectMsgs(client1, 1);
     action(client2, 'JOIN', { name: 'P2' });
     const [c2JoinMsgs, [c1JoinMsg]] = await Promise.all([
@@ -372,12 +402,11 @@ describe('WebSocketServer — TABLE_STATUS lobby push', () => {
     expect(c2JoinMsgs[0].event).toBe('JOINED');
     expect(c1JoinMsg.event).toBe('PLAYER_JOINED'); // no TABLE_STATUS
 
-    // client2 leaves (table 2→1, not empty, wasn't full) — no TABLE_STATUS.
-    // Pre-register listener on client1 before triggering leave to avoid race.
+    // client2 leaves (table 2→1, intermediate, wasn't full) — no TABLE_STATUS.
     const c1LeaveProm = collectMsgs(client1, 2); // PLAYER_LEFT + GAME_STATE
     action(client2, 'LEAVE');
     const [c2LeaveMsg, c1LeaveMsgs] = await Promise.all([
-      nextMsg(client2), // LEFT only (no TABLE_STATUS since table not empty)
+      nextMsg(client2), // LEFT only (no TABLE_STATUS)
       c1LeaveProm,
     ]);
     expect(c2LeaveMsg.event).toBe('LEFT');
