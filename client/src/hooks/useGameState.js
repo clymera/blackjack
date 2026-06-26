@@ -20,6 +20,8 @@ export function useGameState() {
   const reshuffleTimer = useRef(null);
   const localSeatRef = useRef(null);
   const prevPhaseRef = useRef(null);
+  const prevConnectedRef = useRef(false);
+  const screenRef = useRef('lobby');
   // Tracks whether preRoundBalance was captured via the PLAYING transition for
   // the current round. False means the round bypassed PLAYING (e.g., dealer BJ
   // in DDM), so we reconstruct it from the ROUND_RESULT handResults instead.
@@ -39,6 +41,21 @@ export function useGameState() {
 
   // Fetch table info once on mount to populate the lobby.
   useEffect(() => { fetchTableInfo(); }, [fetchTableInfo]);
+
+  // Keep screenRef in sync so the reconnect effect can read it without
+  // adding screen as a dependency (which would re-register the effect on
+  // every navigation).
+  useEffect(() => { screenRef.current = screen; }, [screen]);
+
+  // On reconnection, re-fetch table info so the lobby shows current state.
+  // TABLE_STATUS pushes keep the lobby live, but a reconnecting client may
+  // have missed updates that occurred while disconnected.
+  useEffect(() => {
+    if (connected && !prevConnectedRef.current && screenRef.current === 'lobby') {
+      fetchTableInfo();
+    }
+    prevConnectedRef.current = connected;
+  }, [connected, fetchTableInfo]);
 
   useEffect(() => {
     setListener((msg) => {
@@ -119,6 +136,20 @@ export function useGameState() {
           return next.length > 20 ? next.slice(-20) : next;
         });
         break;
+      case 'TABLE_STATUS':
+        setTableInfo(msg.payload);
+        setTableInfoError(null);
+        break;
+      case 'LEFT':
+        setScreen('lobby');
+        setGameState(null);
+        setRoundResult(null);
+        setHint(null);
+        setLocalSeat(null);
+        localSeatRef.current = null;
+        prevPhaseRef.current = null;
+        fetchTableInfo();
+        break;
       }
     });
   }, [setListener]);
@@ -153,7 +184,7 @@ export function useGameState() {
     keepCards: () => { setHint(null); sendMessage('KEEP_CARDS'); },
     requestSwitchHint: () => sendMessage('SWITCH_HINT_REQUEST'),
     newRound: () => { setRoundResult(null); setHint(null); sendMessage('NEW_ROUND'); },
-    leaveTable: () => window.location.reload(),
+    leaveTable: () => sendMessage('LEAVE'),
     sendChat: (message) => sendMessage('CHAT', { message }),
   };
 }

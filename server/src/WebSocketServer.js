@@ -73,6 +73,7 @@ class WebSocketServer {
     case 'KEEP_CARDS':          return this._handleKeepCards(socket);
     case 'SWITCH_HINT_REQUEST': return this._handleSwitchHintRequest(socket);
     case 'CHAT':                return this._handleChat(socket, payload);
+    case 'LEAVE':               return this._handleLeave(socket);
     default:
       return this._tm.sendError(socket, `Unknown event: "${msg.event}".`);
     }
@@ -81,6 +82,7 @@ class WebSocketServer {
   _onDisconnect(socket) {
     const seat = this._tm.getSeat(socket);
     if (seat !== null) {
+      const wasFull = this._tm.table.isFull();
       this._tm.table.removePlayer(seat);
       this._tm.removeConnection(socket);
       this._tm.broadcast('PLAYER_LEFT', { seat });
@@ -96,7 +98,20 @@ class WebSocketServer {
         this._broadcastGameState();
         if (this._allBetsPlaced()) this._startRound();
       }
+
+      // Push TABLE_STATUS to lobby clients when the table empties (so a
+      // departed player waiting in the lobby sees the table is now free) or
+      // when the table drops below max capacity (so lobby clients that were
+      // blocked know they can now join).
+      if (table.getOccupiedSeats().length === 0 || wasFull) {
+        this._broadcastTableStatus();
+      }
     }
+  }
+
+  _handleLeave(socket) {
+    this._onDisconnect(socket);
+    this._tm.send(socket, 'LEFT', {});
   }
 
   // ── handlers ─────────────────────────────────────────────────────────────────
@@ -113,7 +128,8 @@ class WebSocketServer {
     }
 
     // First joiner may request a variant while the table is still empty.
-    if (variant && table.phase === TablePhase.WAITING && table.getOccupiedSeats().length === 0) {
+    const wasEmpty = table.getOccupiedSeats().length === 0;
+    if (variant && table.phase === TablePhase.WAITING && wasEmpty) {
       const v = registry.get(variant);
       if (v) table.setVariant(v);
     }
@@ -135,6 +151,10 @@ class WebSocketServer {
     });
 
     this._tm.broadcastExcept(socket, 'PLAYER_JOINED', { seat, name: player.name });
+    // Notify lobby clients when the table first becomes occupied (so they see the
+    // chosen variant and updated count) or when it hits capacity (so they know
+    // they can no longer join).
+    if (wasEmpty || table.isFull()) this._broadcastTableStatus();
 
     if (table.phase === TablePhase.WAITING) {
       table.startBetting();
@@ -499,6 +519,30 @@ class WebSocketServer {
   }
 
   // ── serialization & broadcast ─────────────────────────────────────────────────
+
+  _buildTableStatus() {
+    const table = this._tm.table;
+    return {
+      variant: table.variant.name,
+      variantDescription: table.variant.description,
+      availableVariants: registry.list(),
+      playerCount: table.getOccupiedSeats().length,
+      maxPlayers: table.maxSeats,
+      phase: table.phase,
+    };
+  }
+
+  // Sends TABLE_STATUS to every WebSocket client that does not currently hold
+  // a seat (lobby clients and the player who just left). Seated players are
+  // excluded because the event is only meaningful to the lobby UI.
+  _broadcastTableStatus() {
+    const msg = JSON.stringify({ type: 'EVENT', event: 'TABLE_STATUS', payload: this._buildTableStatus() });
+    this._wss.clients.forEach(client => {
+      if (client.readyState === ws.OPEN && this._tm.getSeat(client) === null) {
+        client.send(msg);
+      }
+    });
+  }
 
   _broadcastGameState() {
     this._tm.broadcast('GAME_STATE', this._buildGameState());
