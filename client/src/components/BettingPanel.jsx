@@ -1,17 +1,38 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 
 const BUY_AMOUNTS = [100, 500, 1000];
 const BET_INCREMENTS = [10, 25, 50, 100];
 
-export function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet, onSitOut, onLeave, isMobile }) {
+function BettingCountdown({ deadline }) {
+  const [secsLeft, setSecsLeft] = useState(null);
+
+  useEffect(() => {
+    if (!deadline) { setSecsLeft(null); return; }
+    const tick = () => setSecsLeft(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+    tick();
+    const id = setInterval(tick, 500);
+    return () => clearInterval(id);
+  }, [deadline]);
+
+  if (secsLeft === null) return null;
+  const color = secsLeft <= 5 ? '#f44336' : secsLeft <= 10 ? '#ff9800' : '#aaa';
+  return (
+    <p style={{ color, fontSize: '0.85rem', margin: '0.5rem 0 0' }}>
+      Time to bet: <strong>{secsLeft}s</strong>
+    </p>
+  );
+}
+
+export function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet, onSitOut, onLeave, onBack, isMobile }) {
   const [betAmount, setBetAmount] = useState(0);
   const me = gameState?.players?.find(p => p.seat === localSeat) ?? gameState?.players?.[0];
   const balance = me?.chipBalance ?? 0;
   const betPlaced = (me?.currentBet ?? 0) > 0;
   const isSwitch = gameState?.variant === 'blackjack-switch';
-  // Switch requires two equal bets; cap at half the balance (floored).
   const maxBet = isSwitch ? Math.floor(balance / 2) : balance;
   const isSittingOut = me?.sittingOut ?? false;
+  const isInactive = me?.isInactive ?? false;
+  const bettingDeadline = gameState?.bettingDeadline ?? null;
   const others = gameState?.players?.filter(p => p.seat !== me?.seat) ?? [];
   const waitingFor = others.filter(p => p.currentBet === 0 && !p.sittingOut).map(p => p.name);
 
@@ -36,9 +57,34 @@ export function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet, onS
     return (
       <div style={{ padding: '1.5rem', maxWidth: '440px', margin: isMobile ? '1.5rem auto' : '3rem auto', textAlign: 'center' }}>
         <h2>Sitting Out</h2>
-        <p style={{ color: '#aaa', marginTop: '0.5rem' }}>
-          You&apos;re sitting out this hand. You&apos;ll rejoin automatically next round.
-        </p>
+        {isInactive ? (
+          <>
+            <p style={{ color: '#ffa726', marginTop: '0.5rem' }}>
+              You were marked inactive. Click below to return — you&apos;ll join the next round.
+            </p>
+            {onBack && (
+              <button
+                onClick={onBack}
+                style={{
+                  marginTop: '1rem',
+                  padding: '0.6rem 2rem',
+                  fontSize: '1rem',
+                  background: '#1a5c1a',
+                  border: '1px solid #3d8b3d',
+                  borderRadius: '6px',
+                  color: '#fff',
+                  cursor: 'pointer',
+                }}
+              >
+                I&apos;m Back
+              </button>
+            )}
+          </>
+        ) : (
+          <p style={{ color: '#aaa', marginTop: '0.5rem' }}>
+            You&apos;re sitting out this hand. You&apos;ll rejoin automatically next round.
+          </p>
+        )}
         <p style={{ color: '#888', marginTop: '1rem', fontSize: '0.9rem' }}>
           {waitingFor.length > 0
             ? `Waiting for ${waitingFor.join(', ')} to bet…`
@@ -67,6 +113,7 @@ export function BettingPanel({ gameState, localSeat, onBuyChips, onPlaceBet, onS
   return (
     <div style={{ padding: '1.5rem', maxWidth: '440px', margin: isMobile ? '1rem auto' : '3rem auto', textAlign: 'center' }}>
       <h2>Place Your Bet</h2>
+      <BettingCountdown deadline={bettingDeadline} />
       {isSwitch && (
         <p style={{ color: '#90caf9', fontSize: '0.85rem', marginBottom: '0.5rem' }}>
           Blackjack Switch: your bet is placed on both hands (2×).

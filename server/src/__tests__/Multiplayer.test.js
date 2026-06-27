@@ -322,11 +322,11 @@ describe('Multiplayer — PLAYER_LEFT broadcast', () => {
     await stopServer(httpServer);
   });
 
-  test('P2 receives PLAYER_LEFT when P1 disconnects mid-round', async () => {
+  test('P2 receives PLAYER_DISCONNECTED when P1 disconnects mid-round (seat held)', async () => {
     const c2Waiter = collectMsgs(client2, 1);
     client1.close();
     const [msg] = await c2Waiter;
-    expect(msg.event).toBe('PLAYER_LEFT');
+    expect(msg.event).toBe('PLAYER_DISCONNECTED');
     expect(msg.payload.seat).toBe(1);
   });
 });
@@ -487,10 +487,10 @@ describe('Multiplayer — last player disconnect resets stale phase', () => {
     await Promise.all([e1, e2]);
     // Both in ROUND_RESULT
 
-    // client1 disconnects — client2 should still be able to start a new round
-    const c2Left = collectMsgs(client2, 1); // PLAYER_LEFT
+    // client1 disconnects — client2 gets PLAYER_DISCONNECTED (seat held for 10 min)
+    const c2Disconn = collectMsgs(client2, 1);
     client1.close();
-    await c2Left;
+    await c2Disconn;
 
     action(client2, 'NEW_ROUND');
     const [gs] = await collectMsgs(client2, 1);

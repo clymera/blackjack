@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const ws = require('ws');
 const { Player, PlayerStatus } = require('./domain/Player');
 const { Hand } = require('./domain/Hand');
@@ -12,19 +13,37 @@ const BUY_CHIPS_VALID_PHASES = [TablePhase.WAITING, TablePhase.BETTING, TablePha
 const HEARTBEAT_INTERVAL = 30000;
 const MAX_CHAT_HISTORY = 20;
 const MAX_CHAT_MESSAGE_LENGTH = 200;
+const DEFAULT_INACTIVITY_TIMEOUT_MS = 30 * 1000;
+const DEFAULT_SEAT_HOLD_MS = 10 * 60 * 1000;
 
 class WebSocketServer {
-  constructor({ httpServer, tableManager }) {
+  constructor({ httpServer, tableManager, inactivityTimeoutMs = DEFAULT_INACTIVITY_TIMEOUT_MS, seatHoldMs = DEFAULT_SEAT_HOLD_MS }) {
     this._tm = tableManager;
     this._advisor = new BasicStrategyAdvisor();
     this._betting = new BettingService();
     this._chatHistory = [];
+    this._INACTIVITY_TIMEOUT_MS = inactivityTimeoutMs;
+    this._SEAT_HOLD_MS = seatHoldMs;
+
+    // Session tokens: token → { seat, name }
+    this._sessionTokens = new Map();
+    this._tokenBySeat = new Map();
+
+    // Inactivity timers: seat → Timeout (betting timers, one per player)
+    this._inactivityTimers = new Map();
+    // Turn timer (one at a time for active player during PLAYING)
+    this._turnTimer = null;
+    this._turnDeadline = null;   // UTC ms when active player's turn auto-acts
+    this._bettingDeadline = null; // UTC ms when betting phase auto-acts
+
+    // Seats whose socket disconnected but whose seat is held
+    this._disconnectedSeats = new Set();
+    // Seat hold timers: seat → Timeout (10 min)
+    this._seatHoldTimers = new Map();
+
     this._wss = new ws.WebSocketServer({ server: httpServer });
     this._wss.on('connection', (socket) => this._onConnection(socket));
 
-    // Ping every client periodically; terminate any that stop responding.
-    // .unref() prevents the interval from keeping the process alive when all
-    // other handles (e.g. the HTTP server) have closed — important for tests.
     setInterval(() => {
       this._wss.clients.forEach((client) => {
         if (!client.isAlive) return client.terminate();
@@ -60,6 +79,8 @@ class WebSocketServer {
 
     switch (msg.event) {
     case 'JOIN':               return this._handleJoin(socket, payload);
+    case 'REJOIN':             return this._handleRejoin(socket, payload);
+    case 'BACK':               return this._handleBack(socket);
     case 'HIT':                return this._handleHit(socket);
     case 'STAND':              return this._handleStand(socket);
     case 'DOUBLE_DOWN':        return this._handleDoubleDown(socket);
@@ -79,39 +100,67 @@ class WebSocketServer {
     }
   }
 
+  // ── connection lifecycle ──────────────────────────────────────────────────────
+
   _onDisconnect(socket) {
     const seat = this._tm.getSeat(socket);
     if (seat !== null) {
-      const wasFull = this._tm.table.isFull();
-      this._tm.table.removePlayer(seat);
-      this._tm.removeConnection(socket);
-      this._tm.broadcast('PLAYER_LEFT', { seat });
-      const table = this._tm.table;
-      const phase = table.phase;
-
-      if (table.getOccupiedSeats().length === 0 && phase !== TablePhase.WAITING) {
-        table.resetToWaiting();
-        this._chatHistory = [];
-      } else if (phase === TablePhase.PLAYING) {
-        this._broadcastGameState();
-      } else if (phase === TablePhase.BETTING) {
-        this._broadcastGameState();
-        if (this._allBetsPlaced()) this._startRound();
-      }
-
-      // Push TABLE_STATUS to lobby clients when the table empties (so a
-      // departed player waiting in the lobby sees the table is now free) or
-      // when the table drops below max capacity (so lobby clients that were
-      // blocked know they can now join).
-      if (table.getOccupiedSeats().length === 0 || wasFull) {
-        this._broadcastTableStatus();
-      }
+      this._holdSeatOnDisconnect(socket, seat);
     }
   }
 
+  _holdSeatOnDisconnect(socket, seat) {
+    const table = this._tm.table;
+    const otherSeats = table.getOccupiedSeats().filter(s => s !== seat);
+
+    if (otherSeats.length === 0) {
+      // Sole player: remove immediately, reset table (existing behaviour)
+      this._removePlayerExplicitly(socket);
+      return;
+    }
+
+    const player = table.getPlayer(seat);
+    const name = player ? player.name : 'Unknown';
+
+    // Detach socket but keep the player in the table (seat held for reconnection)
+    this._tm.removeConnection(socket);
+    this._disconnectedSeats.add(seat);
+
+    // In BETTING: immediately sit them out so they don't block the round from starting
+    if (table.phase === TablePhase.BETTING && player && !player.sittingOut) {
+      player.sittingOut = true;
+    }
+
+    // Notify remaining players (no immediate GAME_STATE in PLAYING — inactivity timer handles that)
+    this._tm.broadcast('PLAYER_DISCONNECTED', { seat, name });
+
+    // Start inactivity timer (same 30s window as idle timeout)
+    this._startInactivityTimer(seat);
+    // Hold the seat for up to 10 minutes
+    this._startSeatHoldTimer(seat);
+
+    // Game-flow side-effects by phase
+    if (table.phase === TablePhase.BETTING) {
+      if (this._allBetsPlaced()) {
+        this._startRound();
+      } else {
+        this._broadcastGameState();
+      }
+    }
+    // PLAYING: no immediate game state change; inactivity timer fires in 30s
+    // ROUND_RESULT: no action needed
+  }
+
   _handleLeave(socket) {
-    this._onDisconnect(socket);
+    this._removePlayerExplicitly(socket);
     this._tm.send(socket, 'LEFT', {});
+  }
+
+  // Fully removes a player (explicit leave or seat hold expiry). Opposite of _holdSeatOnDisconnect.
+  _removePlayerExplicitly(socket) {
+    const seat = this._tm.getSeat(socket);
+    if (seat === null) return;
+    this._cleanupSeat(seat, socket);
   }
 
   // ── handlers ─────────────────────────────────────────────────────────────────
@@ -127,7 +176,6 @@ class WebSocketServer {
       return this._tm.send(socket, 'TABLE_FULL', { message: 'Table is full.' });
     }
 
-    // First joiner may request a variant while the table is still empty.
     const wasEmpty = table.getOccupiedSeats().length === 0;
     if (variant && table.phase === TablePhase.WAITING && wasEmpty) {
       const v = registry.get(variant);
@@ -142,35 +190,117 @@ class WebSocketServer {
 
     this._tm.addConnection(socket, seat);
 
+    // Issue a session token for reconnection
+    const token = this._generateToken();
+    this._sessionTokens.set(token, { seat, name: player.name });
+    this._tokenBySeat.set(seat, token);
+
     this._tm.send(socket, 'JOINED', {
       seat,
       name: player.name,
+      token,
       players: this._serializePlayers(),
       shoeInfo: this._shoeInfo(),
       chatHistory: [...this._chatHistory],
     });
 
     this._tm.broadcastExcept(socket, 'PLAYER_JOINED', { seat, name: player.name });
-    // Notify lobby clients when the table first becomes occupied (so they see the
-    // chosen variant and updated count) or when it hits capacity (so they know
-    // they can no longer join).
     if (wasEmpty || table.isFull()) this._broadcastTableStatus();
 
     if (table.phase === TablePhase.WAITING) {
       table.startBetting();
+      this._startBettingTimers();
       this._broadcastGameState();
     } else if (table.phase === TablePhase.BETTING) {
       this._tm.send(socket, 'GAME_STATE', this._buildGameState());
+      // Start this player's betting timer using remaining time
+      this._startBettingTimerForSeat(seat);
     } else {
-      // PLAYING or ROUND_RESULT — new player spectates current round, joins next
+      // PLAYING or ROUND_RESULT — new player spectates, joins next round
       if (table.phase === TablePhase.PLAYING) {
-        // Mark as sitting out so they're excluded from the active turn order
         const p = table.getPlayer(seat);
         p.sittingOut = true;
         p.status = PlayerStatus.STANDING;
       }
       this._tm.send(socket, 'GAME_STATE', this._buildGameState());
     }
+  }
+
+  _handleRejoin(socket, { token }) {
+    if (!token || typeof token !== 'string') {
+      return this._tm.sendError(socket, 'REJOIN requires a token.');
+    }
+
+    const session = this._sessionTokens.get(token);
+    if (!session) {
+      return this._tm.send(socket, 'SESSION_EXPIRED', {});
+    }
+
+    const { seat, name } = session;
+    const table = this._tm.table;
+    const player = table.getPlayer(seat);
+
+    if (!player) {
+      this._sessionTokens.delete(token);
+      this._tokenBySeat.delete(seat);
+      return this._tm.send(socket, 'SESSION_EXPIRED', {});
+    }
+
+    // Cancel seat hold timer — they're back
+    this._clearSeatHoldTimer(seat);
+    this._disconnectedSeats.delete(seat);
+
+    // Cancel inactivity timer if still pending (they reconnected before it fired)
+    this._clearInactivityTimer(seat);
+
+    // Re-attach socket to seat
+    this._tm.addConnection(socket, seat);
+
+    // Issue a fresh token
+    this._sessionTokens.delete(token);
+    const newToken = this._generateToken();
+    this._sessionTokens.set(newToken, { seat, name });
+    this._tokenBySeat.set(seat, newToken);
+
+    this._tm.send(socket, 'RECONNECTED', {
+      seat,
+      name,
+      token: newToken,
+      gameState: this._buildGameState(),
+      chatHistory: [...this._chatHistory],
+    });
+
+    this._tm.broadcastExcept(socket, 'PLAYER_RECONNECTED', { seat, name });
+
+    // If player is inactive and in BETTING, restart their betting timer
+    if (player.isInactive && table.phase === TablePhase.BETTING) {
+      this._startBettingTimerForSeat(seat);
+    }
+  }
+
+  _handleBack(socket) {
+    const seat = this._tm.getSeat(socket);
+    if (seat === null) return this._tm.sendError(socket, 'Not in a game. Send JOIN first.');
+
+    const table = this._tm.table;
+    const player = table.getPlayer(seat);
+    if (!player || !player.isInactive) return;
+
+    player.isInactive = false;
+
+    // During BETTING: clear sittingOut immediately so they can bet this round,
+    // and give them a fresh 30s window (not the global deadline, which may be past)
+    if (table.phase === TablePhase.BETTING) {
+      player.sittingOut = false;
+      this._clearInactivityTimer(seat);
+      const t = setTimeout(() => this._onInactivityTimeout(seat), this._INACTIVITY_TIMEOUT_MS);
+      if (t.unref) t.unref();
+      this._inactivityTimers.set(seat, t);
+    }
+    // During PLAYING/ROUND_RESULT: sittingOut cleared by next newRound()
+
+    this._broadcastGameState();
+    this._tm.broadcast('PLAYER_BACK', { seat, name: player.name });
   }
 
   _handleHit(socket) {
@@ -181,11 +311,9 @@ class WebSocketServer {
     if (table.phase !== TablePhase.PLAYING) return this._tm.sendError(socket, 'No active round.');
     if (table.activeSeat !== seat) return this._tm.sendError(socket, 'Not your turn.');
 
+    this._clearTurnTimer();
     table.playerHit(seat);
-
-    if (table.phase === TablePhase.ROUND_RESULT) this._settleRound();
-    this._broadcastGameState();
-    if (table.phase === TablePhase.ROUND_RESULT) this._broadcastRoundResult();
+    this._afterPlayingAction();
   }
 
   _handleStand(socket) {
@@ -196,11 +324,9 @@ class WebSocketServer {
     if (table.phase !== TablePhase.PLAYING) return this._tm.sendError(socket, 'No active round.');
     if (table.activeSeat !== seat) return this._tm.sendError(socket, 'Not your turn.');
 
+    this._clearTurnTimer();
     table.playerStand(seat);
-
-    if (table.phase === TablePhase.ROUND_RESULT) this._settleRound();
-    this._broadcastGameState();
-    if (table.phase === TablePhase.ROUND_RESULT) this._broadcastRoundResult();
+    this._afterPlayingAction();
   }
 
   _handleDoubleDown(socket) {
@@ -224,11 +350,9 @@ class WebSocketServer {
       this._betting.doubleDown(player);
     }
 
+    this._clearTurnTimer();
     table.playerDoubleDown(seat);
-
-    if (table.phase === TablePhase.ROUND_RESULT) this._settleRound();
-    this._broadcastGameState();
-    if (table.phase === TablePhase.ROUND_RESULT) this._broadcastRoundResult();
+    this._afterPlayingAction();
   }
 
   _handleSplit(socket) {
@@ -256,8 +380,9 @@ class WebSocketServer {
       return this._tm.sendError(socket, err.message);
     }
 
+    this._clearTurnTimer();
     table.playerSplit(seat);
-    this._broadcastGameState();
+    this._afterPlayingAction();
   }
 
   _handleNewRound(socket) {
@@ -269,8 +394,20 @@ class WebSocketServer {
       return this._tm.sendError(socket, 'Round is still in progress.');
     }
 
+    this._clearTurnTimer();
     table.newRound();
+
+    // Re-apply sittingOut for disconnected or inactive players
+    // (newRound unconditionally clears it, but they're not ready to play)
+    for (const s of table.getOccupiedSeats()) {
+      const p = table.getPlayer(s);
+      if (p && (p.isInactive || this._disconnectedSeats.has(s))) {
+        p.sittingOut = true;
+      }
+    }
+
     table.startBetting();
+    this._startBettingTimers();
     this._broadcastGameState();
   }
 
@@ -314,17 +451,18 @@ class WebSocketServer {
       return this._tm.sendError(socket, err.message);
     }
 
-    // Blackjack Switch requires a second equal bet on the player's second hand.
     if (table.variant.requiresSwitchPhase()) {
       try {
         this._betting.placeSwitchSecondBet(player, amount);
       } catch (err) {
-        // Roll back the first bet.
         player.chipBalance += amount;
         player.bets[0] = 0;
         return this._tm.sendError(socket, `Blackjack Switch requires chips for two equal bets (${amount * 2} total). ${err.message}`);
       }
     }
+
+    // Player acted — cancel their betting inactivity timer
+    this._clearInactivityTimer(seat);
 
     if (this._allBetsPlaced()) {
       this._startRound();
@@ -353,6 +491,8 @@ class WebSocketServer {
       return this._tm.sendError(socket, 'At least one player must bet. Cannot sit out.');
     }
 
+    // Player voluntarily sat out — cancel their timer
+    this._clearInactivityTimer(seat);
     table.getPlayer(seat).sittingOut = true;
 
     if (this._allBetsPlaced()) {
@@ -394,10 +534,9 @@ class WebSocketServer {
       }
       return this._tm.sendError(socket, 'Not your turn.');
     }
+    this._clearTurnTimer();
     table.playerSwitch(seat);
-    if (table.phase === TablePhase.ROUND_RESULT) this._settleRound();
-    this._broadcastGameState();
-    if (table.phase === TablePhase.ROUND_RESULT) this._broadcastRoundResult();
+    this._afterPlayingAction();
   }
 
   _handleKeepCards(socket) {
@@ -413,18 +552,15 @@ class WebSocketServer {
       }
       return this._tm.sendError(socket, 'Not your turn.');
     }
+    this._clearTurnTimer();
     table.playerKeepCards(seat);
-    if (table.phase === TablePhase.ROUND_RESULT) this._settleRound();
-    this._broadcastGameState();
-    if (table.phase === TablePhase.ROUND_RESULT) this._broadcastRoundResult();
+    this._afterPlayingAction();
   }
 
   _handleSwitchHintRequest(socket) {
     const seat = this._tm.getSeat(socket);
     if (seat === null) return this._tm.sendError(socket, 'Not in a game. Send JOIN first.');
     const table = this._tm.table;
-    // Switch hint is available to any player during PLAYING as long as they haven't
-    // yet made their switch/keep decision. No active-seat restriction.
     if (table.phase !== TablePhase.PLAYING) {
       return this._tm.sendError(socket, 'Switch hint only available during the playing phase.');
     }
@@ -471,6 +607,8 @@ class WebSocketServer {
   // ── round lifecycle ───────────────────────────────────────────────────────────
 
   _startRound() {
+    this._clearAllBettingTimers();
+
     const table = this._tm.table;
 
     if (table.needsReshuffle()) {
@@ -483,12 +621,14 @@ class WebSocketServer {
     if (table.phase === TablePhase.ROUND_RESULT) this._settleRound();
     this._broadcastGameState();
     if (table.phase === TablePhase.ROUND_RESULT) this._broadcastRoundResult();
+
+    // Start turn timer for first active player
+    if (table.phase === TablePhase.PLAYING && table.activeSeat !== null) {
+      this._startTurnTimer(table.activeSeat);
+    }
   }
 
   _settleRound() {
-    // Snapshot the round result (including bets) BEFORE settling, because
-    // settleHand zeros each player.bets[i] after applying the payout.
-    // After settlement, patch in the final post-payout chip balances.
     this._pendingRoundResult = this._buildRoundResult();
 
     const table = this._tm.table;
@@ -499,11 +639,22 @@ class WebSocketServer {
       outcomes.forEach((outcome, i) => this._betting.settleHand(player, outcome, i));
     }
 
-    // Patch post-settlement chip balances into the snapshot.
     this._pendingRoundResult.outcomes.forEach(o => {
       const player = table.getPlayer(o.seat);
       if (player) o.chipBalance = player.chipBalance;
     });
+  }
+
+  // Called after any player action during PLAYING: broadcasts state, starts next turn timer.
+  _afterPlayingAction() {
+    const table = this._tm.table;
+    if (table.phase === TablePhase.ROUND_RESULT) this._settleRound();
+    this._broadcastGameState();
+    if (table.phase === TablePhase.ROUND_RESULT) this._broadcastRoundResult();
+
+    if (table.phase === TablePhase.PLAYING && table.activeSeat !== null) {
+      this._startTurnTimer(table.activeSeat);
+    }
   }
 
   _allBetsPlaced() {
@@ -517,6 +668,233 @@ class WebSocketServer {
     });
     return hasBet && allReady;
   }
+
+  // ── inactivity & seat hold ────────────────────────────────────────────────────
+
+  _generateToken() {
+    return crypto.randomBytes(16).toString('hex');
+  }
+
+  _startBettingTimers() {
+    this._clearAllBettingTimers();
+    this._bettingDeadline = Date.now() + this._INACTIVITY_TIMEOUT_MS;
+    const table = this._tm.table;
+    for (const seat of table.getOccupiedSeats()) {
+      const player = table.getPlayer(seat);
+      if (player && !player.sittingOut) {
+        this._startBettingTimerForSeat(seat);
+      }
+    }
+  }
+
+  _startBettingTimerForSeat(seat) {
+    this._clearInactivityTimer(seat);
+    const remaining = Math.max(1000, (this._bettingDeadline || Date.now() + this._INACTIVITY_TIMEOUT_MS) - Date.now());
+    const t = setTimeout(() => this._onInactivityTimeout(seat), remaining);
+    if (t.unref) t.unref();
+    this._inactivityTimers.set(seat, t);
+  }
+
+  _clearInactivityTimer(seat) {
+    if (this._inactivityTimers.has(seat)) {
+      clearTimeout(this._inactivityTimers.get(seat));
+      this._inactivityTimers.delete(seat);
+    }
+  }
+
+  _clearAllBettingTimers() {
+    for (const t of this._inactivityTimers.values()) clearTimeout(t);
+    this._inactivityTimers.clear();
+    this._bettingDeadline = null;
+  }
+
+  _startTurnTimer(seat) {
+    this._clearTurnTimer();
+    this._turnDeadline = Date.now() + this._INACTIVITY_TIMEOUT_MS;
+    this._turnTimer = setTimeout(() => this._onInactivityTimeout(seat), this._INACTIVITY_TIMEOUT_MS);
+    if (this._turnTimer.unref) this._turnTimer.unref();
+  }
+
+  _clearTurnTimer() {
+    if (this._turnTimer) {
+      clearTimeout(this._turnTimer);
+      this._turnTimer = null;
+    }
+    this._turnDeadline = null;
+  }
+
+  _startInactivityTimer(seat) {
+    // Used when a player disconnects mid-game — same 30s window
+    this._clearInactivityTimer(seat);
+    const t = setTimeout(() => this._onInactivityTimeout(seat), this._INACTIVITY_TIMEOUT_MS);
+    if (t.unref) t.unref();
+    this._inactivityTimers.set(seat, t);
+  }
+
+  _startSeatHoldTimer(seat) {
+    this._clearSeatHoldTimer(seat);
+    const t = setTimeout(() => this._expireSeatHold(seat), this._SEAT_HOLD_MS);
+    if (t.unref) t.unref();
+    this._seatHoldTimers.set(seat, t);
+  }
+
+  _clearSeatHoldTimer(seat) {
+    if (this._seatHoldTimers.has(seat)) {
+      clearTimeout(this._seatHoldTimers.get(seat));
+      this._seatHoldTimers.delete(seat);
+    }
+  }
+
+  _expireSeatHold(seat) {
+    this._seatHoldTimers.delete(seat);
+    this._disconnectedSeats.delete(seat);
+    // Player never came back — remove them as if they left
+    this._cleanupSeat(seat, null);
+  }
+
+  _cleanupSeat(seat, socket) {
+    // Cancel all pending timers for this seat
+    this._clearInactivityTimer(seat);
+    this._clearSeatHoldTimer(seat);
+
+    // Remove token
+    const token = this._tokenBySeat.get(seat);
+    if (token) {
+      this._sessionTokens.delete(token);
+      this._tokenBySeat.delete(seat);
+    }
+
+    const table = this._tm.table;
+    const wasFull = table.isFull();
+
+    table.removePlayer(seat);
+    if (socket) this._tm.removeConnection(socket);
+    this._disconnectedSeats.delete(seat);
+
+    this._tm.broadcast('PLAYER_LEFT', { seat });
+
+    const phase = table.phase;
+
+    if (table.getOccupiedSeats().length === 0 && phase !== TablePhase.WAITING) {
+      table.resetToWaiting();
+      this._chatHistory = [];
+      this._clearTurnTimer();
+      this._clearAllBettingTimers();
+    } else if (phase === TablePhase.PLAYING) {
+      // If the removed seat was active, _advanceTurn already ran inside removePlayer
+      this._clearTurnTimer();
+      this._broadcastGameState();
+      if (table.phase === TablePhase.ROUND_RESULT) {
+        this._settleRound();
+        this._broadcastRoundResult();
+      } else if (table.activeSeat !== null) {
+        this._startTurnTimer(table.activeSeat);
+      }
+    } else if (phase === TablePhase.BETTING) {
+      this._broadcastGameState();
+      if (this._allBetsPlaced()) this._startRound();
+    }
+
+    if (table.getOccupiedSeats().length === 0 || wasFull) {
+      this._broadcastTableStatus();
+    }
+
+    this._checkAndRemoveSoleInactivePlayers();
+  }
+
+  _onInactivityTimeout(seat) {
+    this._inactivityTimers.delete(seat);
+
+    const table = this._tm.table;
+    const player = table.getPlayer(seat);
+    if (!player) return;
+
+    const name = player.name;
+    const phase = table.phase;
+
+    player.isInactive = true;
+    this._tm.broadcast('PLAYER_INACTIVE', { seat, name, phase });
+
+    if (phase === TablePhase.BETTING) {
+      if (!player.sittingOut) {
+        player.sittingOut = true;
+        if (this._allBetsPlaced()) {
+          this._startRound();
+        } else {
+          this._broadcastGameState();
+        }
+      }
+    } else if (phase === TablePhase.PLAYING) {
+      if (table.activeSeat === seat) {
+        // It's their turn — auto-act
+        this._clearTurnTimer();
+        this._autoActForInactive(seat, table);
+        this._afterPlayingAction();
+      } else {
+        // Not their turn — mark so _advanceTurn skips them
+        player.sittingOut = true;
+        player.status = PlayerStatus.STANDING;
+        this._broadcastGameState();
+      }
+    }
+
+    this._checkAndRemoveSoleInactivePlayers();
+  }
+
+  _autoActForInactive(seat, table) {
+    // For Switch: auto-keep first if still pending
+    if (table.variant.requiresSwitchPhase() && table.canSwitch(seat)) {
+      table.playerKeepCards(seat);
+    }
+    // Auto-stand through all hands for this seat
+    while (table.phase === TablePhase.PLAYING && table.activeSeat === seat) {
+      table.playerStand(seat);
+    }
+  }
+
+  _checkAndRemoveSoleInactivePlayers() {
+    const table = this._tm.table;
+    const seats = table.getOccupiedSeats();
+    if (seats.length === 0) return;
+
+    const allInactive = seats.every(s => {
+      const p = table.getPlayer(s);
+      return p && p.isInactive;
+    });
+    if (!allInactive) return;
+
+    // All players are inactive — remove them and reset table
+    // Put table in WAITING first so removePlayer doesn't trigger _advanceTurn side effects
+    table.resetToWaiting();
+
+    for (const s of [...seats]) {
+      // Clean up timers and token
+      this._clearInactivityTimer(s);
+      this._clearSeatHoldTimer(s);
+      const token = this._tokenBySeat.get(s);
+      if (token) {
+        this._sessionTokens.delete(token);
+        this._tokenBySeat.delete(s);
+      }
+
+      // If they have a live socket, send LEFT so client shows lobby
+      const socket = this._tm.getSocket(s);
+      if (socket) {
+        this._tm.removeConnection(socket);
+        this._tm.send(socket, 'LEFT', {});
+      }
+
+      this._disconnectedSeats.delete(s);
+      table.removePlayer(s);
+    }
+
+    this._chatHistory = [];
+    this._clearTurnTimer();
+    this._clearAllBettingTimers();
+    this._broadcastTableStatus();
+  }
+
+  // ── seat hold ─────────────────────────────────────────────────────────────────
 
   // ── serialization & broadcast ─────────────────────────────────────────────────
 
@@ -532,9 +910,6 @@ class WebSocketServer {
     };
   }
 
-  // Sends TABLE_STATUS to every WebSocket client that does not currently hold
-  // a seat (lobby clients and the player who just left). Seated players are
-  // excluded because the event is only meaningful to the lobby UI.
   _broadcastTableStatus() {
     const msg = JSON.stringify({ type: 'EVENT', event: 'TABLE_STATUS', payload: this._buildTableStatus() });
     this._wss.clients.forEach(client => {
@@ -555,7 +930,6 @@ class WebSocketServer {
 
   _buildGameState() {
     const table = this._tm.table;
-    // Only reveal dealer hole card at round end; hide during PLAYING and SWITCHING.
     const revealHoleCard = table.phase === TablePhase.ROUND_RESULT;
     const dealerCards = table.dealer.hand.getCards();
 
@@ -583,6 +957,8 @@ class WebSocketServer {
         holeCardTier: table.holeCardTier,
       },
       shoeInfo: this._shoeInfo(),
+      turnDeadline: this._turnDeadline,
+      bettingDeadline: this._bettingDeadline,
     };
   }
 
@@ -607,7 +983,6 @@ class WebSocketServer {
           return { action: entry.action, recommendation };
         });
 
-        // Per-hand results (for split hands, length > 1)
         const handResults = player.hands.map((hand, i) => ({
           outcome: seatOutcomes[i],
           playerScore: hand.getScore(),
@@ -616,7 +991,6 @@ class WebSocketServer {
           freeBetAmount: player.freeBetAmounts ? (player.freeBetAmounts[i] || 0) : 0,
         }));
 
-        // Switch decision recap (Blackjack Switch only)
         let switchAction = null;
         const switchLog = table.getSwitchLog(seat);
         if (switchLog && typeof advisor.getSwitchRecommendation === 'function' && switchLog.dealerUpCard) {
@@ -625,14 +999,13 @@ class WebSocketServer {
           const h1 = new Hand();
           switchLog.hand1Cards.forEach(c => h1.addCard(new Card(c.suit, c.rank)));
           const dealerCard = new Card(switchLog.dealerUpCard.suit, switchLog.dealerUpCard.rank);
-          const { action: recommendation, reasoning } = advisor.getSwitchRecommendation(h0, h1, dealerCard);
-          switchAction = { action: switchLog.action, recommendation, reasoning };
+          const { action, reasoning } = advisor.getSwitchRecommendation(h0, h1, dealerCard);
+          switchAction = { action: switchLog.action, recommendation: action, reasoning };
         }
 
         return {
           seat,
           name: player.name,
-          // Primary outcome / hand for backwards compat
           outcome: seatOutcomes[0],
           playerScore: player.hands[0].getScore(),
           playerHand: player.hands[0].getCards().map(c => ({ suit: c.suit, rank: c.rank })),
@@ -664,7 +1037,6 @@ class WebSocketServer {
       return {
         seat,
         name: player.name,
-        // Top-level cards/score/currentBet refer to the primary hand (backwards compat).
         cards: hands[0].cards,
         score: hands[0].score,
         currentBet: player.bets[0],
@@ -672,6 +1044,7 @@ class WebSocketServer {
         chipBalance: player.chipBalance,
         totalBought: player.totalBought,
         sittingOut: player.sittingOut,
+        isInactive: player.isInactive,
         activeHandIndex: player._activeHandIdx,
         hands,
       };

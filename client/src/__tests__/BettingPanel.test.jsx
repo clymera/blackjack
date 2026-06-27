@@ -123,6 +123,22 @@ describe('BettingPanel — waiting state', () => {
   });
 });
 
+describe('BettingPanel — BettingCountdown', () => {
+  test('shows countdown when bettingDeadline is set', () => {
+    const deadline = Date.now() + 20000;
+    const gs = { players: [{ seat: 1, name: 'Alice', chipBalance: 500, currentBet: 0 }], bettingDeadline: deadline };
+    render(<BettingPanel gameState={gs} localSeat={1} onBuyChips={() => {}} onPlaceBet={() => {}} />);
+    expect(screen.getByText(/time to bet/i)).toBeInTheDocument();
+    expect(screen.getByText(/\d+s/)).toBeInTheDocument();
+  });
+
+  test('does not show countdown when bettingDeadline is null', () => {
+    const gs = { players: [{ seat: 1, name: 'Alice', chipBalance: 500, currentBet: 0 }], bettingDeadline: null };
+    render(<BettingPanel gameState={gs} localSeat={1} onBuyChips={() => {}} onPlaceBet={() => {}} />);
+    expect(screen.queryByText(/time to bet/i)).not.toBeInTheDocument();
+  });
+});
+
 describe('BettingPanel — sitting out state', () => {
   function makeSitOutState() {
     return {
@@ -147,5 +163,22 @@ describe('BettingPanel — sitting out state', () => {
   test('shows waiting message for other players who have not yet bet', () => {
     render(<BettingPanel gameState={makeSitOutState()} localSeat={1} onBuyChips={() => {}} onPlaceBet={() => {}} onSitOut={() => {}} />);
     expect(screen.getByText(/waiting for bob/i)).toBeInTheDocument();
+  });
+
+  test('shows I\'m Back button when inactive and sitting out', () => {
+    const gs = {
+      players: [{ seat: 1, name: 'Alice', chipBalance: 500, currentBet: 0, sittingOut: true, isInactive: true }],
+    };
+    const onBack = jest.fn();
+    render(<BettingPanel gameState={gs} localSeat={1} onBuyChips={() => {}} onPlaceBet={() => {}} onBack={onBack} />);
+    expect(screen.getByText(/you were marked inactive/i)).toBeInTheDocument();
+    const btn = screen.getByRole('button', { name: /i'm back/i });
+    fireEvent.click(btn);
+    expect(onBack).toHaveBeenCalled();
+  });
+
+  test('shows generic sitting out message when not inactive', () => {
+    render(<BettingPanel gameState={makeSitOutState()} localSeat={1} onBuyChips={() => {}} onPlaceBet={() => {}} />);
+    expect(screen.getByText(/sitting out this hand/i)).toBeInTheDocument();
   });
 });
