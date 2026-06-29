@@ -334,8 +334,11 @@ class WebSocketServer {
       const t = setTimeout(() => this._onInactivityTimeout(seat), this._INACTIVITY_TIMEOUT_MS);
       if (t.unref) t.unref();
       this._inactivityTimers.set(seat, t);
+    } else if (table.phase === TablePhase.ROUND_RESULT) {
+      // Give them a fresh window to click New Round
+      this._startBettingTimerForSeat(seat);
     }
-    // During PLAYING/ROUND_RESULT: sittingOut cleared by next newRound()
+    // During PLAYING: sittingOut cleared by next newRound()
 
     this._broadcastGameState();
     this._tm.broadcast('PLAYER_BACK', { seat, name: player.name });
@@ -467,6 +470,12 @@ class WebSocketServer {
 
     const player = table.getPlayer(seat);
     this._betting.buyChips(player, amount);
+
+    // Buying chips counts as activity — reset the ROUND_RESULT inactivity timer
+    if (table.phase === TablePhase.ROUND_RESULT && !player.isInactive) {
+      this._startBettingTimerForSeat(seat);
+    }
+
     this._broadcastGameState();
   }
 
@@ -664,7 +673,10 @@ class WebSocketServer {
     }
 
     this._broadcastGameState();
-    if (table.phase === TablePhase.ROUND_RESULT) this._broadcastRoundResult();
+    if (table.phase === TablePhase.ROUND_RESULT) {
+      this._broadcastRoundResult();
+      this._startBettingTimers(); // per-player inactivity timers during ROUND_RESULT
+    }
   }
 
   _settleRound() {
@@ -697,7 +709,10 @@ class WebSocketServer {
     }
 
     this._broadcastGameState();
-    if (table.phase === TablePhase.ROUND_RESULT) this._broadcastRoundResult();
+    if (table.phase === TablePhase.ROUND_RESULT) {
+      this._broadcastRoundResult();
+      this._startBettingTimers(); // per-player inactivity timers during ROUND_RESULT
+    }
   }
 
   _allBetsPlaced() {
@@ -913,6 +928,9 @@ class WebSocketServer {
         player.status = PlayerStatus.STANDING;
         this._broadcastGameState();
       }
+    } else if (phase === TablePhase.ROUND_RESULT) {
+      player.sittingOut = true;
+      this._broadcastGameState();
     }
 
     this._checkAndRemoveSoleInactivePlayers();
