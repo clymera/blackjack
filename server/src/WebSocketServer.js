@@ -8,6 +8,35 @@ const { BasicStrategyAdvisor } = require('./domain/BasicStrategyAdvisor');
 const { BettingService } = require('./domain/BettingService');
 const { registry } = require('./domain/VariantRegistry');
 
+// Returns a Down Under Blackjack context note for the hint reasoning.
+// Describes the known hole card tier and the resulting dealer total range.
+// Returns '' for all other variants (holeCardTier is null).
+function _downUnderHoleCardNote(holeCardTier, dealerUpCard) {
+  const TIER_CARDS  = { small: '2–5', medium: '6–9', high: '10–A' };
+  const TIER_VALUES = { small: [2, 5], medium: [6, 9], high: [10, 11] };
+  if (!TIER_CARDS[holeCardTier]) return '';
+
+  const upVal = dealerUpCard.getValue(); // 2-9, face cards = 10, Ace = 11
+  let [minHole, maxHole] = TIER_VALUES[holeCardTier];
+  let cardsLabel = TIER_CARDS[holeCardTier];
+
+  // After peek with no blackjack, exclude the hole card value that would have
+  // completed a blackjack with the dealer's up-card.
+  if (holeCardTier === 'high') {
+    if (upVal === 11) { minHole = maxHole = 11; cardsLabel = 'A'; }    // Ace up: hole must be A, not 10-value
+    else if (upVal === 10) { maxHole = 10; cardsLabel = '10–K'; }      // 10 up: hole can't be A
+  }
+
+  let totalMin = upVal + minHole;
+  let totalMax = upVal + maxHole;
+  // If a soft total exceeds 21, revalue the Ace from 11 to 1.
+  if (totalMin > 21) totalMin -= 10;
+  if (totalMax > 21) totalMax -= 10;
+
+  const totalStr = totalMin === totalMax ? `${totalMin}` : `${totalMin}–${totalMax}`;
+  return `; hole card ${cardsLabel}, dealer total ${totalStr}`;
+}
+
 const VALID_BUY_AMOUNTS = [100, 500, 1000];
 const BUY_CHIPS_VALID_PHASES = [TablePhase.WAITING, TablePhase.BETTING, TablePhase.ROUND_RESULT];
 const HEARTBEAT_INTERVAL = 30000;
@@ -517,7 +546,7 @@ class WebSocketServer {
     const advisor = this._tm.table.variant.getAdvisor(this._tm.table.holeCardTier) || this._advisor;
     const isFreeHand = (player.freeBetAmounts?.[player._activeHandIdx] ?? 0) > 0;
     const action = advisor.getRecommendation(player.hand, dealerUpCard, isFreeHand);
-    const reasoning = this._buildReasoning(player.hand, dealerUpCard, advisor, isFreeHand);
+    const reasoning = this._buildReasoning(player.hand, dealerUpCard, advisor, isFreeHand, table.holeCardTier);
     this._tm.send(socket, 'HINT_RESPONSE', { action, reasoning });
   }
 
@@ -1063,7 +1092,7 @@ class WebSocketServer {
     };
   }
 
-  _buildReasoning(playerHand, dealerUpCard, advisor, isFreeHand = false) {
+  _buildReasoning(playerHand, dealerUpCard, advisor, isFreeHand = false, holeCardTier = null) {
     const score = playerHand.getScore();
     const soft = playerHand.isSoft();
     const cards = playerHand.getCards();
@@ -1072,7 +1101,8 @@ class WebSocketServer {
       ? `pair of ${cards[0].rank}s`
       : `${soft ? 'soft' : 'hard'} ${score}`;
     const label = advisor.getActionLabel(playerHand, dealerUpCard, isFreeHand);
-    return `${label} — ${handDesc} vs dealer ${dealerUpCard.rank}`;
+    const downUnderNote = _downUnderHoleCardNote(holeCardTier, dealerUpCard);
+    return `${label} — ${handDesc} vs dealer ${dealerUpCard.rank}${downUnderNote}`;
   }
 
   get clients() { return this._wss?.clients; }
