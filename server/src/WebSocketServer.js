@@ -655,13 +655,14 @@ class WebSocketServer {
     table.startRound();
 
     if (table.phase === TablePhase.ROUND_RESULT) this._settleRound();
-    this._broadcastGameState();
-    if (table.phase === TablePhase.ROUND_RESULT) this._broadcastRoundResult();
 
-    // Start turn timer for first active player
+    // Set turn timer BEFORE broadcasting so clients receive the deadline in the first GAME_STATE
     if (table.phase === TablePhase.PLAYING && table.activeSeat !== null) {
       this._startTurnTimer(table.activeSeat);
     }
+
+    this._broadcastGameState();
+    if (table.phase === TablePhase.ROUND_RESULT) this._broadcastRoundResult();
   }
 
   _settleRound() {
@@ -685,12 +686,16 @@ class WebSocketServer {
   _afterPlayingAction() {
     const table = this._tm.table;
     if (table.phase === TablePhase.ROUND_RESULT) this._settleRound();
-    this._broadcastGameState();
-    if (table.phase === TablePhase.ROUND_RESULT) this._broadcastRoundResult();
 
+    // Set/clear turn timer BEFORE broadcasting so the deadline arrives in the same GAME_STATE
     if (table.phase === TablePhase.PLAYING && table.activeSeat !== null) {
       this._startTurnTimer(table.activeSeat);
+    } else {
+      this._clearTurnTimer();
     }
+
+    this._broadcastGameState();
+    if (table.phase === TablePhase.ROUND_RESULT) this._broadcastRoundResult();
   }
 
   _allBetsPlaced() {

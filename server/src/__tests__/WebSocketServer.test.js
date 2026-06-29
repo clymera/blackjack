@@ -215,6 +215,18 @@ describe('WebSocketServer — HINT_REQUEST', () => {
     expect(msg.event).toBe('ERROR');
     await closeClient(client);
   });
+
+  test('GAME_STATE during PLAYING phase includes a non-null turnDeadline', async () => {
+    const client = await openClient(port);
+    const [, gs] = await joinAndPlay(client, 'TurnTimerTest');
+
+    expect(gs.payload.phase).toBe('PLAYING');
+    expect(gs.payload.turnDeadline).not.toBeNull();
+    expect(typeof gs.payload.turnDeadline).toBe('number');
+    expect(gs.payload.turnDeadline).toBeGreaterThan(Date.now());
+
+    await closeClient(client);
+  });
 });
 
 describe('WebSocketServer — session cleanup', () => {
