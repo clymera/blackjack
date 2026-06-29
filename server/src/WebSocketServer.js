@@ -73,6 +73,8 @@ class WebSocketServer {
     this._seatHoldTimers = new Map();
     // Idle hold timers: seat → Timeout (5 min, for connected-but-inactive players)
     this._idleHoldTimers = new Map();
+    // Idle hold deadlines: seat → UTC ms when the idle hold expires (sent to clients)
+    this._idleHoldDeadlines = new Map();
 
     this._wss = new ws.WebSocketServer({ server: httpServer });
     this._wss.on('connection', (socket) => this._onConnection(socket));
@@ -795,6 +797,8 @@ class WebSocketServer {
 
   _startIdleHoldTimer(seat) {
     this._clearIdleHoldTimer(seat);
+    const deadline = Date.now() + this._IDLE_HOLD_MS;
+    this._idleHoldDeadlines.set(seat, deadline);
     const t = setTimeout(() => this._expireIdleHold(seat), this._IDLE_HOLD_MS);
     if (t.unref) t.unref();
     this._idleHoldTimers.set(seat, t);
@@ -805,6 +809,7 @@ class WebSocketServer {
       clearTimeout(this._idleHoldTimers.get(seat));
       this._idleHoldTimers.delete(seat);
     }
+    this._idleHoldDeadlines.delete(seat);
   }
 
   _expireIdleHold(seat) {
@@ -877,6 +882,14 @@ class WebSocketServer {
     const phase = table.phase;
 
     player.isInactive = true;
+
+    // Start the idle hold timer now so idleHoldDeadline is populated before
+    // _broadcastGameState runs below (clients see the deadline in the same
+    // GAME_STATE that shows them as inactive).
+    if (!this._disconnectedSeats.has(seat) && !this._idleHoldTimers.has(seat)) {
+      this._startIdleHoldTimer(seat);
+    }
+
     this._tm.broadcast('PLAYER_INACTIVE', { seat, name, phase });
 
     if (phase === TablePhase.BETTING) {
@@ -1082,6 +1095,7 @@ class WebSocketServer {
         totalBought: player.totalBought,
         sittingOut: player.sittingOut,
         isInactive: player.isInactive,
+        idleHoldDeadline: this._idleHoldDeadlines.get(seat) ?? null,
         activeHandIndex: player._activeHandIdx,
         hands,
       };

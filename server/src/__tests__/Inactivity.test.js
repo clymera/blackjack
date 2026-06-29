@@ -312,11 +312,16 @@ describe('Inactivity — idle seat hold', () => {
     await collectMsgs(client, 2); // JOINED + GAME_STATE(BETTING)
 
     // Inactivity fires → PLAYER_INACTIVE + GAME_STATE, but no LEFT yet
-    const [inactive] = await collectMsgs(client, 2);
+    const [inactive, gs] = await collectMsgs(client, 2);
     expect(inactive.event).toBe('PLAYER_INACTIVE');
 
     // Seat is still held — player not removed
     expect(tableManager.table.getOccupiedSeats()).toContain(1);
+
+    // GAME_STATE includes idleHoldDeadline so the client can show a countdown
+    const loner = gs.payload.players.find(p => p.name === 'Loner');
+    expect(typeof loner.idleHoldDeadline).toBe('number');
+    expect(loner.idleHoldDeadline).toBeGreaterThan(Date.now());
 
     client.close();
     await stopServer(httpServer);

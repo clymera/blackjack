@@ -130,6 +130,34 @@ describe('PlayerSeat — inactivity and disconnect badges', () => {
   });
 });
 
+describe('PlayerSeat — IdleHoldCountdown', () => {
+  test('shows idle hold countdown when player is inactive and idleHoldDeadline is set', () => {
+    const deadline = Date.now() + 4 * 60 * 1000 + 30 * 1000; // 4m 30s
+    render(<PlayerSeat player={makePlayer({ isInactive: true, idleHoldDeadline: deadline })} isActive={false} isLocal={false} isDisconnected={false} />);
+    expect(screen.getByText('inactive')).toBeInTheDocument();
+    expect(screen.getByText(/\d+m \d+s|\d+s/)).toBeInTheDocument();
+  });
+
+  test('does not show idle hold countdown when player is not inactive', () => {
+    const deadline = Date.now() + 5 * 60 * 1000;
+    render(<PlayerSeat player={makePlayer({ isInactive: false, idleHoldDeadline: deadline })} isActive={false} isLocal={false} isDisconnected={false} />);
+    expect(screen.queryByText(/\d+m \d+s|\d+s/)).not.toBeInTheDocument();
+  });
+
+  test('does not show idle hold countdown when player is disconnected', () => {
+    const deadline = Date.now() + 5 * 60 * 1000;
+    render(<PlayerSeat player={makePlayer({ isInactive: true, idleHoldDeadline: deadline })} isActive={false} isLocal={false} isDisconnected={true} />);
+    expect(screen.queryByText('inactive')).not.toBeInTheDocument();
+  });
+
+  test('does not show idle hold countdown when idleHoldDeadline is null', () => {
+    render(<PlayerSeat player={makePlayer({ isInactive: true, idleHoldDeadline: null })} isActive={false} isLocal={false} isDisconnected={false} />);
+    expect(screen.getByText('inactive')).toBeInTheDocument();
+    // No countdown shown without a deadline
+    expect(screen.queryByText(/\d+m \d+s/)).not.toBeInTheDocument();
+  });
+});
+
 describe('PlayerSeat — TurnCountdown', () => {
   test('shows countdown seconds when isActive and turnDeadline provided', () => {
     const deadline = Date.now() + 20000;
