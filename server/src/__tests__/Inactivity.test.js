@@ -416,6 +416,57 @@ describe('Inactivity — idle seat hold', () => {
     newbie.close();
     await stopServer(httpServer);
   });
+
+  test('inactive player in multi-player game is removed after idle hold expires', async () => {
+    const { httpServer, tableManager, port } = await startServer(twoPlayerShoe());
+    const { p1, p2 } = await setupTwoPlayers(port);
+
+    // P1 bets, P2 does not — P2 times out and is marked inactive
+    action(p1, 'PLACE_BET', { amount: 10 });
+    await Promise.all([nextMsg(p1), nextMsg(p2)]); // GAME_STATE(BETTING after P1 bet)
+    await Promise.all([collectMsgs(p1, 2), collectMsgs(p2, 2)]); // PLAYER_INACTIVE + GAME_STATE(PLAYING)
+
+    // P2 is inactive but still seated
+    expect(tableManager.table.getOccupiedSeats()).toContain(2);
+    expect(tableManager.table.getPlayer(2).isInactive).toBe(true);
+
+    // After the round finishes P1 stands, goes to ROUND_RESULT
+    const [r1, r2] = [collectMsgs(p1, 2), collectMsgs(p2, 2)];
+    action(p1, 'STAND');
+    await Promise.all([r1, r2]); // GAME_STATE(ROUND_RESULT) + ROUND_RESULT
+
+    // Wait for idle hold to expire — P2 receives PLAYER_LEFT (P1) then LEFT (P2)
+    const p2Left = new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('P2 LEFT never arrived')), IDLE_HOLD_MS + 2000);
+      function onMsg(data) {
+        const m = JSON.parse(data);
+        if (m.event === 'LEFT') { clearTimeout(t); resolve(m); }
+        else p2.once('message', onMsg);
+      }
+      p2.once('message', onMsg);
+    });
+    const p1PlayerLeft = new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('PLAYER_LEFT never arrived on P1')), IDLE_HOLD_MS + 2000);
+      function onMsg(data) {
+        const m = JSON.parse(data);
+        if (m.event === 'PLAYER_LEFT') { clearTimeout(t); resolve(m); }
+        else p1.once('message', onMsg);
+      }
+      p1.once('message', onMsg);
+    });
+
+    const [left, playerLeft] = await Promise.all([p2Left, p1PlayerLeft]);
+    expect(left.event).toBe('LEFT');
+    expect(playerLeft.payload.seat).toBe(2);
+
+    // P2 removed; P1 still at table
+    expect(tableManager.table.getOccupiedSeats()).not.toContain(2);
+    expect(tableManager.table.getOccupiedSeats()).toContain(1);
+
+    p1.close();
+    p2.close();
+    await stopServer(httpServer);
+  });
 });
 
 // ── Disconnection seat hold ───────────────────────────────────────────────────

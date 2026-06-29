@@ -919,19 +919,13 @@ class WebSocketServer {
   _checkAndRemoveSoleInactivePlayers() {
     const table = this._tm.table;
     const seats = table.getOccupiedSeats();
-    if (seats.length === 0) return;
 
-    const allInactive = seats.every(s => {
-      const p = table.getPlayer(s);
-      return p && p.isInactive;
-    });
-    if (!allInactive) return;
-
-    // All players are inactive — start idle hold timers so they can return within
-    // _IDLE_HOLD_MS (default 5 min) before being removed. A new player joining
-    // during this window will see the idle players auto-sitting out each round.
+    // Start an idle hold timer for every inactive connected player who doesn't
+    // already have one. Disconnected players are excluded — they use the separate
+    // _seatHoldTimers path (_startSeatHoldTimer / _expireSeatHold).
     for (const s of seats) {
-      if (!this._idleHoldTimers.has(s)) {
+      const p = table.getPlayer(s);
+      if (p && p.isInactive && !this._disconnectedSeats.has(s) && !this._idleHoldTimers.has(s)) {
         this._startIdleHoldTimer(s);
       }
     }
