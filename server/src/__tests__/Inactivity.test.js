@@ -474,6 +474,85 @@ describe('Inactivity — idle seat hold', () => {
   });
 });
 
+// ── Round result inactivity ───────────────────────────────────────────────────
+
+describe('Inactivity — round result timeout', () => {
+  // Reaches ROUND_RESULT with two active, freshly-bet players using twoPlayerShoe.
+  async function reachRoundResult(port) {
+    const { p1, p2 } = await setupTwoPlayers(port);
+
+    // Both bet → PLAYING
+    const [b1, b2] = [collectMsgs(p1, 1), collectMsgs(p2, 1)];
+    action(p1, 'PLACE_BET', { amount: 10 });
+    await Promise.all([b1, b2]);
+    const [b3, b4] = [collectMsgs(p1, 1), collectMsgs(p2, 1)];
+    action(p2, 'PLACE_BET', { amount: 10 });
+    await Promise.all([b3, b4]); // GAME_STATE(PLAYING)
+
+    // P1 stands → P2's turn
+    const [s1, s2] = [collectMsgs(p1, 1), collectMsgs(p2, 1)];
+    action(p1, 'STAND');
+    await Promise.all([s1, s2]);
+
+    // P2 stands → dealer busts → ROUND_RESULT + ROUND_RESULT event
+    const [rr1, rr2] = [collectMsgs(p1, 2), collectMsgs(p2, 2)];
+    action(p2, 'STAND');
+    await Promise.all([rr1, rr2]);
+
+    return { p1, p2 };
+  }
+
+  test('players who do not click New Round are marked inactive after timeout', async () => {
+    const { httpServer, port } = await startServer(twoPlayerShoe());
+    const { p1, p2 } = await reachRoundResult(port);
+
+    const inactiveEvents = [];
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('Did not receive 2 PLAYER_INACTIVE events')), INACTIVITY_MS * 4);
+      function onMsg(data) {
+        const m = JSON.parse(data);
+        if (m.event === 'PLAYER_INACTIVE') {
+          inactiveEvents.push(m);
+          if (inactiveEvents.length === 2) { clearTimeout(t); resolve(); return; }
+        }
+        p1.once('message', onMsg);
+      }
+      p1.once('message', onMsg);
+    });
+
+    expect(inactiveEvents).toHaveLength(2);
+    const seats = inactiveEvents.map(m => m.payload.seat).sort();
+    expect(seats).toEqual([1, 2]);
+    inactiveEvents.forEach(m => expect(m.payload.phase).toBe('ROUND_RESULT'));
+
+    p1.close();
+    p2.close();
+    await stopServer(httpServer);
+  });
+
+  test('clicking New Round before timeout cancels timers and starts new betting phase', async () => {
+    const { httpServer, port } = await startServer(twoPlayerShoe());
+    const { p1, p2 } = await reachRoundResult(port);
+
+    // Immediately click New Round before timers fire
+    const [n1, n2] = [nextMsg(p1), nextMsg(p2)];
+    action(p1, 'NEW_ROUND');
+    const [g1] = await Promise.all([n1, n2]);
+
+    expect(g1.payload.phase).toBe('BETTING');
+    const alice = g1.payload.players.find(p => p.name === 'Alice');
+    const bob = g1.payload.players.find(p => p.name === 'Bob');
+    expect(alice.isInactive).toBe(false);
+    expect(alice.sittingOut).toBe(false);
+    expect(bob.isInactive).toBe(false);
+    expect(bob.sittingOut).toBe(false);
+
+    p1.close();
+    p2.close();
+    await stopServer(httpServer);
+  });
+});
+
 // ── Disconnection seat hold ───────────────────────────────────────────────────
 
 describe('Inactivity — disconnect seat hold', () => {
