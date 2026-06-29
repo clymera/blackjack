@@ -8,6 +8,35 @@ const { BasicStrategyAdvisor } = require('./domain/BasicStrategyAdvisor');
 const { BettingService } = require('./domain/BettingService');
 const { registry } = require('./domain/VariantRegistry');
 
+// Returns a Down Under Blackjack context note for the hint reasoning.
+// Describes the known hole card tier and the resulting dealer total range.
+// Returns '' for all other variants (holeCardTier is null).
+function _downUnderHoleCardNote(holeCardTier, dealerUpCard) {
+  const TIER_CARDS  = { small: '2–5', medium: '6–9', high: '10–A' };
+  const TIER_VALUES = { small: [2, 5], medium: [6, 9], high: [10, 11] };
+  if (!TIER_CARDS[holeCardTier]) return '';
+
+  const upVal = dealerUpCard.getValue(); // 2-9, face cards = 10, Ace = 11
+  let [minHole, maxHole] = TIER_VALUES[holeCardTier];
+  let cardsLabel = TIER_CARDS[holeCardTier];
+
+  // After peek with no blackjack, exclude the hole card value that would have
+  // completed a blackjack with the dealer's up-card.
+  if (holeCardTier === 'high') {
+    if (upVal === 11) { minHole = maxHole = 11; cardsLabel = 'A'; }    // Ace up: hole must be A, not 10-value
+    else if (upVal === 10) { maxHole = 10; cardsLabel = '10–K'; }      // 10 up: hole can't be A
+  }
+
+  let totalMin = upVal + minHole;
+  let totalMax = upVal + maxHole;
+  // If a soft total exceeds 21, revalue the Ace from 11 to 1.
+  if (totalMin > 21) totalMin -= 10;
+  if (totalMax > 21) totalMax -= 10;
+
+  const totalStr = totalMin === totalMax ? `${totalMin}` : `${totalMin}–${totalMax}`;
+  return `; hole card ${cardsLabel}, dealer total ${totalStr}`;
+}
+
 const VALID_BUY_AMOUNTS = [100, 500, 1000];
 const BUY_CHIPS_VALID_PHASES = [TablePhase.WAITING, TablePhase.BETTING, TablePhase.ROUND_RESULT];
 const HEARTBEAT_INTERVAL = 30000;
@@ -15,15 +44,17 @@ const MAX_CHAT_HISTORY = 20;
 const MAX_CHAT_MESSAGE_LENGTH = 200;
 const DEFAULT_INACTIVITY_TIMEOUT_MS = 30 * 1000;
 const DEFAULT_SEAT_HOLD_MS = 10 * 60 * 1000;
+const DEFAULT_IDLE_HOLD_MS = 5 * 60 * 1000;
 
 class WebSocketServer {
-  constructor({ httpServer, tableManager, inactivityTimeoutMs = DEFAULT_INACTIVITY_TIMEOUT_MS, seatHoldMs = DEFAULT_SEAT_HOLD_MS }) {
+  constructor({ httpServer, tableManager, inactivityTimeoutMs = DEFAULT_INACTIVITY_TIMEOUT_MS, seatHoldMs = DEFAULT_SEAT_HOLD_MS, idleHoldMs = DEFAULT_IDLE_HOLD_MS }) {
     this._tm = tableManager;
     this._advisor = new BasicStrategyAdvisor();
     this._betting = new BettingService();
     this._chatHistory = [];
     this._INACTIVITY_TIMEOUT_MS = inactivityTimeoutMs;
     this._SEAT_HOLD_MS = seatHoldMs;
+    this._IDLE_HOLD_MS = idleHoldMs;
 
     // Session tokens: token → { seat, name }
     this._sessionTokens = new Map();
@@ -38,8 +69,12 @@ class WebSocketServer {
 
     // Seats whose socket disconnected but whose seat is held
     this._disconnectedSeats = new Set();
-    // Seat hold timers: seat → Timeout (10 min)
+    // Seat hold timers: seat → Timeout (10 min, for disconnected players)
     this._seatHoldTimers = new Map();
+    // Idle hold timers: seat → Timeout (5 min, for connected-but-inactive players)
+    this._idleHoldTimers = new Map();
+    // Idle hold deadlines: seat → UTC ms when the idle hold expires (sent to clients)
+    this._idleHoldDeadlines = new Map();
 
     this._wss = new ws.WebSocketServer({ server: httpServer });
     this._wss.on('connection', (socket) => this._onConnection(socket));
@@ -249,6 +284,8 @@ class WebSocketServer {
     // Cancel seat hold timer — they're back
     this._clearSeatHoldTimer(seat);
     this._disconnectedSeats.delete(seat);
+    // Cancel idle hold timer if they were inactive-but-connected
+    this._clearIdleHoldTimer(seat);
 
     // Cancel inactivity timer if still pending (they reconnected before it fired)
     this._clearInactivityTimer(seat);
@@ -287,6 +324,7 @@ class WebSocketServer {
     if (!player || !player.isInactive) return;
 
     player.isInactive = false;
+    this._clearIdleHoldTimer(seat);
 
     // During BETTING: clear sittingOut immediately so they can bet this round,
     // and give them a fresh 30s window (not the global deadline, which may be past)
@@ -296,8 +334,11 @@ class WebSocketServer {
       const t = setTimeout(() => this._onInactivityTimeout(seat), this._INACTIVITY_TIMEOUT_MS);
       if (t.unref) t.unref();
       this._inactivityTimers.set(seat, t);
+    } else if (table.phase === TablePhase.ROUND_RESULT) {
+      // Give them a fresh window to click New Round
+      this._startBettingTimerForSeat(seat);
     }
-    // During PLAYING/ROUND_RESULT: sittingOut cleared by next newRound()
+    // During PLAYING: sittingOut cleared by next newRound()
 
     this._broadcastGameState();
     this._tm.broadcast('PLAYER_BACK', { seat, name: player.name });
@@ -429,6 +470,12 @@ class WebSocketServer {
 
     const player = table.getPlayer(seat);
     this._betting.buyChips(player, amount);
+
+    // Buying chips counts as activity — reset the ROUND_RESULT inactivity timer
+    if (table.phase === TablePhase.ROUND_RESULT && !player.isInactive) {
+      this._startBettingTimerForSeat(seat);
+    }
+
     this._broadcastGameState();
   }
 
@@ -517,7 +564,7 @@ class WebSocketServer {
     const advisor = this._tm.table.variant.getAdvisor(this._tm.table.holeCardTier) || this._advisor;
     const isFreeHand = (player.freeBetAmounts?.[player._activeHandIdx] ?? 0) > 0;
     const action = advisor.getRecommendation(player.hand, dealerUpCard, isFreeHand);
-    const reasoning = this._buildReasoning(player.hand, dealerUpCard, advisor, isFreeHand);
+    const reasoning = this._buildReasoning(player.hand, dealerUpCard, advisor, isFreeHand, table.holeCardTier);
     this._tm.send(socket, 'HINT_RESPONSE', { action, reasoning });
   }
 
@@ -619,12 +666,16 @@ class WebSocketServer {
     table.startRound();
 
     if (table.phase === TablePhase.ROUND_RESULT) this._settleRound();
-    this._broadcastGameState();
-    if (table.phase === TablePhase.ROUND_RESULT) this._broadcastRoundResult();
 
-    // Start turn timer for first active player
+    // Set turn timer BEFORE broadcasting so clients receive the deadline in the first GAME_STATE
     if (table.phase === TablePhase.PLAYING && table.activeSeat !== null) {
       this._startTurnTimer(table.activeSeat);
+    }
+
+    this._broadcastGameState();
+    if (table.phase === TablePhase.ROUND_RESULT) {
+      this._broadcastRoundResult();
+      this._startBettingTimers(); // per-player inactivity timers during ROUND_RESULT
     }
   }
 
@@ -649,11 +700,18 @@ class WebSocketServer {
   _afterPlayingAction() {
     const table = this._tm.table;
     if (table.phase === TablePhase.ROUND_RESULT) this._settleRound();
-    this._broadcastGameState();
-    if (table.phase === TablePhase.ROUND_RESULT) this._broadcastRoundResult();
 
+    // Set/clear turn timer BEFORE broadcasting so the deadline arrives in the same GAME_STATE
     if (table.phase === TablePhase.PLAYING && table.activeSeat !== null) {
       this._startTurnTimer(table.activeSeat);
+    } else {
+      this._clearTurnTimer();
+    }
+
+    this._broadcastGameState();
+    if (table.phase === TablePhase.ROUND_RESULT) {
+      this._broadcastRoundResult();
+      this._startBettingTimers(); // per-player inactivity timers during ROUND_RESULT
     }
   }
 
@@ -752,10 +810,36 @@ class WebSocketServer {
     this._cleanupSeat(seat, null);
   }
 
+  _startIdleHoldTimer(seat) {
+    this._clearIdleHoldTimer(seat);
+    const deadline = Date.now() + this._IDLE_HOLD_MS;
+    this._idleHoldDeadlines.set(seat, deadline);
+    const t = setTimeout(() => this._expireIdleHold(seat), this._IDLE_HOLD_MS);
+    if (t.unref) t.unref();
+    this._idleHoldTimers.set(seat, t);
+  }
+
+  _clearIdleHoldTimer(seat) {
+    if (this._idleHoldTimers.has(seat)) {
+      clearTimeout(this._idleHoldTimers.get(seat));
+      this._idleHoldTimers.delete(seat);
+    }
+    this._idleHoldDeadlines.delete(seat);
+  }
+
+  _expireIdleHold(seat) {
+    this._idleHoldTimers.delete(seat);
+    // Player didn't return — remove them and send LEFT to their (still-connected) socket
+    const socket = this._tm.getSocket(seat);
+    this._cleanupSeat(seat, socket);
+    if (socket) this._tm.send(socket, 'LEFT', {});
+  }
+
   _cleanupSeat(seat, socket) {
     // Cancel all pending timers for this seat
     this._clearInactivityTimer(seat);
     this._clearSeatHoldTimer(seat);
+    this._clearIdleHoldTimer(seat);
 
     // Remove token
     const token = this._tokenBySeat.get(seat);
@@ -813,6 +897,14 @@ class WebSocketServer {
     const phase = table.phase;
 
     player.isInactive = true;
+
+    // Start the idle hold timer now so idleHoldDeadline is populated before
+    // _broadcastGameState runs below (clients see the deadline in the same
+    // GAME_STATE that shows them as inactive).
+    if (!this._disconnectedSeats.has(seat) && !this._idleHoldTimers.has(seat)) {
+      this._startIdleHoldTimer(seat);
+    }
+
     this._tm.broadcast('PLAYER_INACTIVE', { seat, name, phase });
 
     if (phase === TablePhase.BETTING) {
@@ -836,6 +928,9 @@ class WebSocketServer {
         player.status = PlayerStatus.STANDING;
         this._broadcastGameState();
       }
+    } else if (phase === TablePhase.ROUND_RESULT) {
+      player.sittingOut = true;
+      this._broadcastGameState();
     }
 
     this._checkAndRemoveSoleInactivePlayers();
@@ -855,43 +950,16 @@ class WebSocketServer {
   _checkAndRemoveSoleInactivePlayers() {
     const table = this._tm.table;
     const seats = table.getOccupiedSeats();
-    if (seats.length === 0) return;
 
-    const allInactive = seats.every(s => {
+    // Start an idle hold timer for every inactive connected player who doesn't
+    // already have one. Disconnected players are excluded — they use the separate
+    // _seatHoldTimers path (_startSeatHoldTimer / _expireSeatHold).
+    for (const s of seats) {
       const p = table.getPlayer(s);
-      return p && p.isInactive;
-    });
-    if (!allInactive) return;
-
-    // All players are inactive — remove them and reset table
-    // Put table in WAITING first so removePlayer doesn't trigger _advanceTurn side effects
-    table.resetToWaiting();
-
-    for (const s of [...seats]) {
-      // Clean up timers and token
-      this._clearInactivityTimer(s);
-      this._clearSeatHoldTimer(s);
-      const token = this._tokenBySeat.get(s);
-      if (token) {
-        this._sessionTokens.delete(token);
-        this._tokenBySeat.delete(s);
+      if (p && p.isInactive && !this._disconnectedSeats.has(s) && !this._idleHoldTimers.has(s)) {
+        this._startIdleHoldTimer(s);
       }
-
-      // If they have a live socket, send LEFT so client shows lobby
-      const socket = this._tm.getSocket(s);
-      if (socket) {
-        this._tm.removeConnection(socket);
-        this._tm.send(socket, 'LEFT', {});
-      }
-
-      this._disconnectedSeats.delete(s);
-      table.removePlayer(s);
     }
-
-    this._chatHistory = [];
-    this._clearTurnTimer();
-    this._clearAllBettingTimers();
-    this._broadcastTableStatus();
   }
 
   // ── seat hold ─────────────────────────────────────────────────────────────────
@@ -1045,6 +1113,7 @@ class WebSocketServer {
         totalBought: player.totalBought,
         sittingOut: player.sittingOut,
         isInactive: player.isInactive,
+        idleHoldDeadline: this._idleHoldDeadlines.get(seat) ?? null,
         activeHandIndex: player._activeHandIdx,
         hands,
       };
@@ -1063,7 +1132,7 @@ class WebSocketServer {
     };
   }
 
-  _buildReasoning(playerHand, dealerUpCard, advisor, isFreeHand = false) {
+  _buildReasoning(playerHand, dealerUpCard, advisor, isFreeHand = false, holeCardTier = null) {
     const score = playerHand.getScore();
     const soft = playerHand.isSoft();
     const cards = playerHand.getCards();
@@ -1072,7 +1141,8 @@ class WebSocketServer {
       ? `pair of ${cards[0].rank}s`
       : `${soft ? 'soft' : 'hard'} ${score}`;
     const label = advisor.getActionLabel(playerHand, dealerUpCard, isFreeHand);
-    return `${label} — ${handDesc} vs dealer ${dealerUpCard.rank}`;
+    const downUnderNote = _downUnderHoleCardNote(holeCardTier, dealerUpCard);
+    return `${label} — ${handDesc} vs dealer ${dealerUpCard.rank}${downUnderNote}`;
   }
 
   get clients() { return this._wss?.clients; }

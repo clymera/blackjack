@@ -17,8 +17,9 @@ const { WebSocketServer } = require('../WebSocketServer');
 jest.setTimeout(15000);
 
 // Large enough for setup to complete; small enough for tests to be fast.
-const INACTIVITY_MS = 600;
-const SEAT_HOLD_MS  = 400; // shorter than INACTIVITY_MS to test sequence
+const INACTIVITY_MS  = 600;
+const SEAT_HOLD_MS   = 400; // shorter than INACTIVITY_MS to test sequence
+const IDLE_HOLD_MS   = 500; // idle hold window used in idle-hold tests
 
 function c(rank, suit = 'hearts') { return new Card(suit, rank); }
 
@@ -39,7 +40,7 @@ function makeStackedShoe(cards) {
   };
 }
 
-function startServer(shoe) {
+function startServer(shoe, { idleHoldMs } = {}) {
   return new Promise((resolve) => {
     const httpServer = http.createServer();
     const ruleSet = new GameRuleSet();
@@ -50,6 +51,7 @@ function startServer(shoe) {
       tableManager,
       inactivityTimeoutMs: INACTIVITY_MS,
       seatHoldMs: SEAT_HOLD_MS,
+      idleHoldMs: idleHoldMs ?? IDLE_HOLD_MS,
     });
     httpServer.listen(0, () => resolve({ httpServer, tableManager, wss, port: httpServer.address().port }));
   });
@@ -299,25 +301,254 @@ describe('Inactivity — playing timeout', () => {
   });
 });
 
-// ── Sole player removal ───────────────────────────────────────────────────────
+// ── Idle seat hold ────────────────────────────────────────────────────────────
 
-describe('Inactivity — sole player removal', () => {
-  test('sole player who does not bet is removed after inactivity timeout', async () => {
+describe('Inactivity — idle seat hold', () => {
+  test('sole inactive player is not removed immediately — seat held for idle hold window', async () => {
     const { httpServer, tableManager, port } = await startServer(twoPlayerShoe());
     const client = await openClient(port);
 
     action(client, 'JOIN', { name: 'Loner' });
     await collectMsgs(client, 2); // JOINED + GAME_STATE(BETTING)
 
-    // Inactivity fires → PLAYER_INACTIVE + GAME_STATE + LEFT (sole inactive check removes player)
-    const [inactive,, left] = await collectMsgs(client, 3);
+    // Inactivity fires → PLAYER_INACTIVE + GAME_STATE, but no LEFT yet
+    const [inactive, gs] = await collectMsgs(client, 2);
     expect(inactive.event).toBe('PLAYER_INACTIVE');
+
+    // Seat is still held — player not removed
+    expect(tableManager.table.getOccupiedSeats()).toContain(1);
+
+    // GAME_STATE includes idleHoldDeadline so the client can show a countdown
+    const loner = gs.payload.players.find(p => p.name === 'Loner');
+    expect(typeof loner.idleHoldDeadline).toBe('number');
+    expect(loner.idleHoldDeadline).toBeGreaterThan(Date.now());
+
+    client.close();
+    await stopServer(httpServer);
+  });
+
+  test('idle hold expires → player receives LEFT and table resets', async () => {
+    const { httpServer, tableManager, port } = await startServer(twoPlayerShoe());
+    const client = await openClient(port);
+
+    action(client, 'JOIN', { name: 'Loner' });
+    await collectMsgs(client, 2); // JOINED + GAME_STATE(BETTING)
+
+    // Wait for PLAYER_INACTIVE + GAME_STATE (inactivity timeout fires first)
+    await collectMsgs(client, 2);
+
+    // Once idle hold expires: TABLE_STATUS (unseated socket gets lobby push) then LEFT
+    const [tableStatus, left] = await collectMsgs(client, 2);
+    expect(tableStatus.event).toBe('TABLE_STATUS');
     expect(left.event).toBe('LEFT');
 
     expect(tableManager.table.getOccupiedSeats().length).toBe(0);
     expect(tableManager.table.phase).toBe('WAITING');
 
     client.close();
+    await stopServer(httpServer);
+  });
+
+  test('player returns (BACK) within idle hold — seat restored, no LEFT sent', async () => {
+    const { httpServer, tableManager, port } = await startServer(twoPlayerShoe());
+    const client = await openClient(port);
+
+    action(client, 'JOIN', { name: 'Loner' });
+    await collectMsgs(client, 2); // JOINED + GAME_STATE(BETTING)
+
+    // Wait for inactivity to fire
+    await collectMsgs(client, 2); // PLAYER_INACTIVE + GAME_STATE
+
+    // Player comes back
+    action(client, 'BACK');
+    const [gs] = await collectMsgs(client, 2); // GAME_STATE + PLAYER_BACK (order may vary)
+
+    // Should not be inactive anymore
+    const loner = gs.payload ? gs.payload.players?.find(p => p.name === 'Loner') : null;
+    if (loner) expect(loner.isInactive).toBe(false);
+
+    // Seat still occupied
+    expect(tableManager.table.getOccupiedSeats()).toContain(1);
+
+    // No LEFT should arrive (idle hold was cancelled)
+    let gotLeft = false;
+    await new Promise(resolve => {
+      const t = setTimeout(resolve, IDLE_HOLD_MS + 100);
+      client.once('message', (data) => {
+        if (JSON.parse(data).event === 'LEFT') { gotLeft = true; clearTimeout(t); resolve(); }
+      });
+    });
+    expect(gotLeft).toBe(false);
+
+    client.close();
+    await stopServer(httpServer);
+  });
+
+  test('new player can join during idle hold; idle player auto-sits-out each round', async () => {
+    const shoe = makeStackedShoe([
+      c('K'), c('7'), c('5'), c('9'), c('3'), c('K', 'diamonds'),
+    ]);
+    const { httpServer, tableManager, port } = await startServer(shoe);
+
+    // Sole player joins, buys chips, then goes idle
+    const loner = await openClient(port);
+    action(loner, 'JOIN', { name: 'Loner' });
+    await collectMsgs(loner, 2); // JOINED + GAME_STATE(BETTING)
+    action(loner, 'BUY_CHIPS', { amount: 500 });
+    await nextMsg(loner); // GAME_STATE
+
+    // Wait for inactivity timeout to fire
+    await collectMsgs(loner, 2); // PLAYER_INACTIVE + GAME_STATE
+
+    // New player joins while loner is idle
+    const newbie = await openClient(port);
+    const lonerJoinEvt = nextMsg(loner); // loner gets PLAYER_JOINED
+    action(newbie, 'JOIN', { name: 'Newbie' });
+    const [newbieMsgs] = await Promise.all([collectMsgs(newbie, 2), lonerJoinEvt]);
+
+    const gs = newbieMsgs.find(m => m.event === 'GAME_STATE');
+    expect(gs).toBeDefined();
+
+    // Both seats occupied
+    expect(tableManager.table.getOccupiedSeats().length).toBe(2);
+
+    // Loner is sitting out (idle)
+    const lonerState = gs.payload.players.find(p => p.name === 'Loner');
+    expect(lonerState.sittingOut).toBe(true);
+    expect(lonerState.isInactive).toBe(true);
+
+    loner.close();
+    newbie.close();
+    await stopServer(httpServer);
+  });
+
+  test('inactive player in multi-player game is removed after idle hold expires', async () => {
+    const { httpServer, tableManager, port } = await startServer(twoPlayerShoe());
+    const { p1, p2 } = await setupTwoPlayers(port);
+
+    // P1 bets, P2 does not — P2 times out and is marked inactive
+    action(p1, 'PLACE_BET', { amount: 10 });
+    await Promise.all([nextMsg(p1), nextMsg(p2)]); // GAME_STATE(BETTING after P1 bet)
+    await Promise.all([collectMsgs(p1, 2), collectMsgs(p2, 2)]); // PLAYER_INACTIVE + GAME_STATE(PLAYING)
+
+    // P2 is inactive but still seated
+    expect(tableManager.table.getOccupiedSeats()).toContain(2);
+    expect(tableManager.table.getPlayer(2).isInactive).toBe(true);
+
+    // After the round finishes P1 stands, goes to ROUND_RESULT
+    const [r1, r2] = [collectMsgs(p1, 2), collectMsgs(p2, 2)];
+    action(p1, 'STAND');
+    await Promise.all([r1, r2]); // GAME_STATE(ROUND_RESULT) + ROUND_RESULT
+
+    // Wait for idle hold to expire — P2 receives PLAYER_LEFT (P1) then LEFT (P2)
+    const p2Left = new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('P2 LEFT never arrived')), IDLE_HOLD_MS + 2000);
+      function onMsg(data) {
+        const m = JSON.parse(data);
+        if (m.event === 'LEFT') { clearTimeout(t); resolve(m); }
+        else p2.once('message', onMsg);
+      }
+      p2.once('message', onMsg);
+    });
+    const p1PlayerLeft = new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('PLAYER_LEFT never arrived on P1')), IDLE_HOLD_MS + 2000);
+      function onMsg(data) {
+        const m = JSON.parse(data);
+        if (m.event === 'PLAYER_LEFT') { clearTimeout(t); resolve(m); }
+        else p1.once('message', onMsg);
+      }
+      p1.once('message', onMsg);
+    });
+
+    const [left, playerLeft] = await Promise.all([p2Left, p1PlayerLeft]);
+    expect(left.event).toBe('LEFT');
+    expect(playerLeft.payload.seat).toBe(2);
+
+    // P2 removed; P1 still at table
+    expect(tableManager.table.getOccupiedSeats()).not.toContain(2);
+    expect(tableManager.table.getOccupiedSeats()).toContain(1);
+
+    p1.close();
+    p2.close();
+    await stopServer(httpServer);
+  });
+});
+
+// ── Round result inactivity ───────────────────────────────────────────────────
+
+describe('Inactivity — round result timeout', () => {
+  // Reaches ROUND_RESULT with two active, freshly-bet players using twoPlayerShoe.
+  async function reachRoundResult(port) {
+    const { p1, p2 } = await setupTwoPlayers(port);
+
+    // Both bet → PLAYING
+    const [b1, b2] = [collectMsgs(p1, 1), collectMsgs(p2, 1)];
+    action(p1, 'PLACE_BET', { amount: 10 });
+    await Promise.all([b1, b2]);
+    const [b3, b4] = [collectMsgs(p1, 1), collectMsgs(p2, 1)];
+    action(p2, 'PLACE_BET', { amount: 10 });
+    await Promise.all([b3, b4]); // GAME_STATE(PLAYING)
+
+    // P1 stands → P2's turn
+    const [s1, s2] = [collectMsgs(p1, 1), collectMsgs(p2, 1)];
+    action(p1, 'STAND');
+    await Promise.all([s1, s2]);
+
+    // P2 stands → dealer busts → ROUND_RESULT + ROUND_RESULT event
+    const [rr1, rr2] = [collectMsgs(p1, 2), collectMsgs(p2, 2)];
+    action(p2, 'STAND');
+    await Promise.all([rr1, rr2]);
+
+    return { p1, p2 };
+  }
+
+  test('players who do not click New Round are marked inactive after timeout', async () => {
+    const { httpServer, port } = await startServer(twoPlayerShoe());
+    const { p1, p2 } = await reachRoundResult(port);
+
+    const inactiveEvents = [];
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('Did not receive 2 PLAYER_INACTIVE events')), INACTIVITY_MS * 4);
+      function onMsg(data) {
+        const m = JSON.parse(data);
+        if (m.event === 'PLAYER_INACTIVE') {
+          inactiveEvents.push(m);
+          if (inactiveEvents.length === 2) { clearTimeout(t); resolve(); return; }
+        }
+        p1.once('message', onMsg);
+      }
+      p1.once('message', onMsg);
+    });
+
+    expect(inactiveEvents).toHaveLength(2);
+    const seats = inactiveEvents.map(m => m.payload.seat).sort();
+    expect(seats).toEqual([1, 2]);
+    inactiveEvents.forEach(m => expect(m.payload.phase).toBe('ROUND_RESULT'));
+
+    p1.close();
+    p2.close();
+    await stopServer(httpServer);
+  });
+
+  test('clicking New Round before timeout cancels timers and starts new betting phase', async () => {
+    const { httpServer, port } = await startServer(twoPlayerShoe());
+    const { p1, p2 } = await reachRoundResult(port);
+
+    // Immediately click New Round before timers fire
+    const [n1, n2] = [nextMsg(p1), nextMsg(p2)];
+    action(p1, 'NEW_ROUND');
+    const [g1] = await Promise.all([n1, n2]);
+
+    expect(g1.payload.phase).toBe('BETTING');
+    const alice = g1.payload.players.find(p => p.name === 'Alice');
+    const bob = g1.payload.players.find(p => p.name === 'Bob');
+    expect(alice.isInactive).toBe(false);
+    expect(alice.sittingOut).toBe(false);
+    expect(bob.isInactive).toBe(false);
+    expect(bob.sittingOut).toBe(false);
+
+    p1.close();
+    p2.close();
     await stopServer(httpServer);
   });
 });
