@@ -9,6 +9,29 @@ const STATUS_BADGES = {
   standing:  { label: 'Standing',  bg: '#1a3a5c' },
 };
 
+function IdleHoldCountdown({ deadline }) {
+  const [secsLeft, setSecsLeft] = useState(null);
+
+  useEffect(() => {
+    if (!deadline) { setSecsLeft(null); return; }
+    const tick = () => setSecsLeft(Math.max(0, Math.ceil((deadline - Date.now()) / 1000)));
+    tick();
+    const id = setInterval(tick, 500);
+    return () => clearInterval(id);
+  }, [deadline]);
+
+  if (secsLeft === null) return null;
+  const mins = Math.floor(secsLeft / 60);
+  const secs = secsLeft % 60;
+  const label = mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+  const color = secsLeft <= 30 ? '#f44336' : secsLeft <= 60 ? '#ff9800' : '#aaa';
+  return (
+    <span style={{ fontSize: '0.65rem', color, marginLeft: '0.25rem' }}>
+      ({label})
+    </span>
+  );
+}
+
 function TurnCountdown({ deadline }) {
   const [secsLeft, setSecsLeft] = useState(null);
 
@@ -123,9 +146,12 @@ export function PlayerSeat({ player, isActive, isLocal, turnDeadline, isDisconne
           </span>
         )}
         {player.isInactive && !isDisconnected && (
-          <span style={{ fontSize: '0.65rem', padding: '0.1rem 0.35rem', background: '#5a3a00', borderRadius: '4px', color: '#ffa726' }}>
-            inactive
-          </span>
+          <>
+            <span style={{ fontSize: '0.65rem', padding: '0.1rem 0.35rem', background: '#5a3a00', borderRadius: '4px', color: '#ffa726' }}>
+              inactive
+            </span>
+            <IdleHoldCountdown deadline={player.idleHoldDeadline ?? null} />
+          </>
         )}
         {isActive && turnDeadline && <TurnCountdown deadline={turnDeadline} />}
       </div>

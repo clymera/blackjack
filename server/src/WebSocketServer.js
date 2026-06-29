@@ -73,6 +73,8 @@ class WebSocketServer {
     this._seatHoldTimers = new Map();
     // Idle hold timers: seat → Timeout (5 min, for connected-but-inactive players)
     this._idleHoldTimers = new Map();
+    // Idle hold deadlines: seat → UTC ms when the idle hold expires (sent to clients)
+    this._idleHoldDeadlines = new Map();
 
     this._wss = new ws.WebSocketServer({ server: httpServer });
     this._wss.on('connection', (socket) => this._onConnection(socket));
@@ -655,13 +657,14 @@ class WebSocketServer {
     table.startRound();
 
     if (table.phase === TablePhase.ROUND_RESULT) this._settleRound();
-    this._broadcastGameState();
-    if (table.phase === TablePhase.ROUND_RESULT) this._broadcastRoundResult();
 
-    // Start turn timer for first active player
+    // Set turn timer BEFORE broadcasting so clients receive the deadline in the first GAME_STATE
     if (table.phase === TablePhase.PLAYING && table.activeSeat !== null) {
       this._startTurnTimer(table.activeSeat);
     }
+
+    this._broadcastGameState();
+    if (table.phase === TablePhase.ROUND_RESULT) this._broadcastRoundResult();
   }
 
   _settleRound() {
@@ -685,12 +688,16 @@ class WebSocketServer {
   _afterPlayingAction() {
     const table = this._tm.table;
     if (table.phase === TablePhase.ROUND_RESULT) this._settleRound();
-    this._broadcastGameState();
-    if (table.phase === TablePhase.ROUND_RESULT) this._broadcastRoundResult();
 
+    // Set/clear turn timer BEFORE broadcasting so the deadline arrives in the same GAME_STATE
     if (table.phase === TablePhase.PLAYING && table.activeSeat !== null) {
       this._startTurnTimer(table.activeSeat);
+    } else {
+      this._clearTurnTimer();
     }
+
+    this._broadcastGameState();
+    if (table.phase === TablePhase.ROUND_RESULT) this._broadcastRoundResult();
   }
 
   _allBetsPlaced() {
@@ -790,6 +797,8 @@ class WebSocketServer {
 
   _startIdleHoldTimer(seat) {
     this._clearIdleHoldTimer(seat);
+    const deadline = Date.now() + this._IDLE_HOLD_MS;
+    this._idleHoldDeadlines.set(seat, deadline);
     const t = setTimeout(() => this._expireIdleHold(seat), this._IDLE_HOLD_MS);
     if (t.unref) t.unref();
     this._idleHoldTimers.set(seat, t);
@@ -800,6 +809,7 @@ class WebSocketServer {
       clearTimeout(this._idleHoldTimers.get(seat));
       this._idleHoldTimers.delete(seat);
     }
+    this._idleHoldDeadlines.delete(seat);
   }
 
   _expireIdleHold(seat) {
@@ -872,6 +882,14 @@ class WebSocketServer {
     const phase = table.phase;
 
     player.isInactive = true;
+
+    // Start the idle hold timer now so idleHoldDeadline is populated before
+    // _broadcastGameState runs below (clients see the deadline in the same
+    // GAME_STATE that shows them as inactive).
+    if (!this._disconnectedSeats.has(seat) && !this._idleHoldTimers.has(seat)) {
+      this._startIdleHoldTimer(seat);
+    }
+
     this._tm.broadcast('PLAYER_INACTIVE', { seat, name, phase });
 
     if (phase === TablePhase.BETTING) {
@@ -914,19 +932,13 @@ class WebSocketServer {
   _checkAndRemoveSoleInactivePlayers() {
     const table = this._tm.table;
     const seats = table.getOccupiedSeats();
-    if (seats.length === 0) return;
 
-    const allInactive = seats.every(s => {
-      const p = table.getPlayer(s);
-      return p && p.isInactive;
-    });
-    if (!allInactive) return;
-
-    // All players are inactive — start idle hold timers so they can return within
-    // _IDLE_HOLD_MS (default 5 min) before being removed. A new player joining
-    // during this window will see the idle players auto-sitting out each round.
+    // Start an idle hold timer for every inactive connected player who doesn't
+    // already have one. Disconnected players are excluded — they use the separate
+    // _seatHoldTimers path (_startSeatHoldTimer / _expireSeatHold).
     for (const s of seats) {
-      if (!this._idleHoldTimers.has(s)) {
+      const p = table.getPlayer(s);
+      if (p && p.isInactive && !this._disconnectedSeats.has(s) && !this._idleHoldTimers.has(s)) {
         this._startIdleHoldTimer(s);
       }
     }
@@ -1083,6 +1095,7 @@ class WebSocketServer {
         totalBought: player.totalBought,
         sittingOut: player.sittingOut,
         isInactive: player.isInactive,
+        idleHoldDeadline: this._idleHoldDeadlines.get(seat) ?? null,
         activeHandIndex: player._activeHandIdx,
         hands,
       };
