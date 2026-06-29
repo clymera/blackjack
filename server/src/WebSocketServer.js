@@ -44,15 +44,17 @@ const MAX_CHAT_HISTORY = 20;
 const MAX_CHAT_MESSAGE_LENGTH = 200;
 const DEFAULT_INACTIVITY_TIMEOUT_MS = 30 * 1000;
 const DEFAULT_SEAT_HOLD_MS = 10 * 60 * 1000;
+const DEFAULT_IDLE_HOLD_MS = 5 * 60 * 1000;
 
 class WebSocketServer {
-  constructor({ httpServer, tableManager, inactivityTimeoutMs = DEFAULT_INACTIVITY_TIMEOUT_MS, seatHoldMs = DEFAULT_SEAT_HOLD_MS }) {
+  constructor({ httpServer, tableManager, inactivityTimeoutMs = DEFAULT_INACTIVITY_TIMEOUT_MS, seatHoldMs = DEFAULT_SEAT_HOLD_MS, idleHoldMs = DEFAULT_IDLE_HOLD_MS }) {
     this._tm = tableManager;
     this._advisor = new BasicStrategyAdvisor();
     this._betting = new BettingService();
     this._chatHistory = [];
     this._INACTIVITY_TIMEOUT_MS = inactivityTimeoutMs;
     this._SEAT_HOLD_MS = seatHoldMs;
+    this._IDLE_HOLD_MS = idleHoldMs;
 
     // Session tokens: token → { seat, name }
     this._sessionTokens = new Map();
@@ -67,8 +69,10 @@ class WebSocketServer {
 
     // Seats whose socket disconnected but whose seat is held
     this._disconnectedSeats = new Set();
-    // Seat hold timers: seat → Timeout (10 min)
+    // Seat hold timers: seat → Timeout (10 min, for disconnected players)
     this._seatHoldTimers = new Map();
+    // Idle hold timers: seat → Timeout (5 min, for connected-but-inactive players)
+    this._idleHoldTimers = new Map();
 
     this._wss = new ws.WebSocketServer({ server: httpServer });
     this._wss.on('connection', (socket) => this._onConnection(socket));
@@ -278,6 +282,8 @@ class WebSocketServer {
     // Cancel seat hold timer — they're back
     this._clearSeatHoldTimer(seat);
     this._disconnectedSeats.delete(seat);
+    // Cancel idle hold timer if they were inactive-but-connected
+    this._clearIdleHoldTimer(seat);
 
     // Cancel inactivity timer if still pending (they reconnected before it fired)
     this._clearInactivityTimer(seat);
@@ -316,6 +322,7 @@ class WebSocketServer {
     if (!player || !player.isInactive) return;
 
     player.isInactive = false;
+    this._clearIdleHoldTimer(seat);
 
     // During BETTING: clear sittingOut immediately so they can bet this round,
     // and give them a fresh 30s window (not the global deadline, which may be past)
@@ -781,10 +788,33 @@ class WebSocketServer {
     this._cleanupSeat(seat, null);
   }
 
+  _startIdleHoldTimer(seat) {
+    this._clearIdleHoldTimer(seat);
+    const t = setTimeout(() => this._expireIdleHold(seat), this._IDLE_HOLD_MS);
+    if (t.unref) t.unref();
+    this._idleHoldTimers.set(seat, t);
+  }
+
+  _clearIdleHoldTimer(seat) {
+    if (this._idleHoldTimers.has(seat)) {
+      clearTimeout(this._idleHoldTimers.get(seat));
+      this._idleHoldTimers.delete(seat);
+    }
+  }
+
+  _expireIdleHold(seat) {
+    this._idleHoldTimers.delete(seat);
+    // Player didn't return — remove them and send LEFT to their (still-connected) socket
+    const socket = this._tm.getSocket(seat);
+    this._cleanupSeat(seat, socket);
+    if (socket) this._tm.send(socket, 'LEFT', {});
+  }
+
   _cleanupSeat(seat, socket) {
     // Cancel all pending timers for this seat
     this._clearInactivityTimer(seat);
     this._clearSeatHoldTimer(seat);
+    this._clearIdleHoldTimer(seat);
 
     // Remove token
     const token = this._tokenBySeat.get(seat);
@@ -892,35 +922,14 @@ class WebSocketServer {
     });
     if (!allInactive) return;
 
-    // All players are inactive — remove them and reset table
-    // Put table in WAITING first so removePlayer doesn't trigger _advanceTurn side effects
-    table.resetToWaiting();
-
-    for (const s of [...seats]) {
-      // Clean up timers and token
-      this._clearInactivityTimer(s);
-      this._clearSeatHoldTimer(s);
-      const token = this._tokenBySeat.get(s);
-      if (token) {
-        this._sessionTokens.delete(token);
-        this._tokenBySeat.delete(s);
+    // All players are inactive — start idle hold timers so they can return within
+    // _IDLE_HOLD_MS (default 5 min) before being removed. A new player joining
+    // during this window will see the idle players auto-sitting out each round.
+    for (const s of seats) {
+      if (!this._idleHoldTimers.has(s)) {
+        this._startIdleHoldTimer(s);
       }
-
-      // If they have a live socket, send LEFT so client shows lobby
-      const socket = this._tm.getSocket(s);
-      if (socket) {
-        this._tm.removeConnection(socket);
-        this._tm.send(socket, 'LEFT', {});
-      }
-
-      this._disconnectedSeats.delete(s);
-      table.removePlayer(s);
     }
-
-    this._chatHistory = [];
-    this._clearTurnTimer();
-    this._clearAllBettingTimers();
-    this._broadcastTableStatus();
   }
 
   // ── seat hold ─────────────────────────────────────────────────────────────────
