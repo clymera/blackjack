@@ -273,6 +273,45 @@ describe('Inactivity — betting timeout', () => {
     p2.close();
     await stopServer(httpServer);
   });
+
+  test('a bet arriving just as its own seat is auto-sat-out does not crash the server', async () => {
+    const { httpServer, port, wss } = await startServer(twoPlayerShoe());
+    const { p1, p2 } = await setupTwoPlayers(port);
+
+    // Deterministically simulate both players' 30s betting timeouts having
+    // *just* fired (rather than racing real timers) — both are sitting out,
+    // neither has bet yet.
+    wss._onInactivityTimeout(1);
+    wss._onInactivityTimeout(2);
+
+    // Simulate the race: P1's PLACE_BET was already in flight when their own
+    // timeout landed, so it's processed immediately after they were marked
+    // sitting out. Previously, _allBetsPlaced() counted this stale bet even
+    // though every seat was sitting out, and Table.startRound() would throw
+    // ("No active players — all are sitting out") — an uncaught exception
+    // that crashed the whole process (every table, every player) in
+    // production.
+    // Match specifically on the outcome we expect (or an ERROR) rather than
+    // the first GAME_STATE/ERROR seen — the two _onInactivityTimeout calls
+    // above already queued their own (still-BETTING) broadcasts to p1.
+    const response = waitForMsg(
+      p1, m => m.event === 'ERROR' || (m.event === 'GAME_STATE' && m.payload.phase === 'PLAYING'),
+    );
+    action(p1, 'PLACE_BET', { amount: 10 });
+    const gs = await response;
+
+    // The bet counts as proof of activity: P1 is un-sat-out and the round
+    // starts with them playing (P2 remains sitting out).
+    expect(gs.event).toBe('GAME_STATE');
+    expect(gs.payload.phase).toBe('PLAYING');
+    const alice = gs.payload.players.find(p => p.name === 'Alice');
+    expect(alice.sittingOut).toBe(false);
+    expect(alice.isInactive).toBe(false);
+
+    p1.close();
+    p2.close();
+    await stopServer(httpServer);
+  });
 });
 
 // ── Playing inactivity ────────────────────────────────────────────────────────
