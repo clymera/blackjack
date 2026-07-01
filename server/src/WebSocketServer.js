@@ -113,6 +113,7 @@ class WebSocketServer {
     const payload = msg.payload || {};
 
     switch (msg.event) {
+    case 'PING':               return this._tm.send(socket, 'PONG', {});
     case 'JOIN':               return this._handleJoin(socket, payload);
     case 'REJOIN':             return this._handleRejoin(socket, payload);
     case 'BACK':               return this._handleBack(socket);
