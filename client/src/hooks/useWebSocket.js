@@ -1,10 +1,12 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 
-// How long to wait for a PONG after pinging a socket that looks OPEN before
-// treating it as dead (mobile browsers can leave a WebSocket in this
-// "zombie" state — readyState still OPEN but no longer delivering data —
-// after the tab is backgrounded and later resumed).
-const HEARTBEAT_TIMEOUT_MS = 4000;
+// Mobile connections can die silently — readyState stays OPEN but the
+// underlying socket is gone (network handover, carrier NAT timeout, tab
+// backgrounding) — with no onclose ever firing. A periodic app-level
+// ping/pong catches this even if the tab is never backgrounded, and a
+// visibilitychange check catches it immediately on resume.
+const HEARTBEAT_INTERVAL_MS = 10000;
+const HEARTBEAT_TIMEOUT_MS = 5000;
 
 export function useWebSocket(url) {
   const [connected, setConnected] = useState(false);
@@ -51,22 +53,31 @@ export function useWebSocket(url) {
     };
   }, [connect]);
 
-  // When the tab regains visibility (e.g. returning from another app on
-  // mobile), the underlying socket may be a zombie: readyState still OPEN,
-  // but the OS silently dropped the connection while backgrounded. Ping it
-  // and force a reconnect if nothing comes back in time.
+  // Ping the socket and force-close it if nothing comes back in time —
+  // the existing onclose handler then reconnects and rejoins automatically.
+  const checkConnection = useCallback(() => {
+    const socket = wsRef.current;
+    if (!socket || socket.readyState !== WebSocket.OPEN) return;
+    clearTimeout(heartbeatTimer.current);
+    socket.send(JSON.stringify({ type: 'ACTION', event: 'PING' }));
+    heartbeatTimer.current = setTimeout(() => socket.close(), HEARTBEAT_TIMEOUT_MS);
+  }, []);
+
+  // Run the check on a recurring interval so a connection that dies silently
+  // (network handover, carrier NAT timeout) is caught even if the tab is
+  // never backgrounded, plus immediately whenever the tab regains visibility
+  // for faster recovery right after resuming.
   useEffect(() => {
+    const interval = setInterval(checkConnection, HEARTBEAT_INTERVAL_MS);
     const onVisibilityChange = () => {
-      if (document.visibilityState !== 'visible') return;
-      const socket = wsRef.current;
-      if (!socket || socket.readyState !== WebSocket.OPEN) return;
-      clearTimeout(heartbeatTimer.current);
-      socket.send(JSON.stringify({ type: 'ACTION', event: 'PING' }));
-      heartbeatTimer.current = setTimeout(() => socket.close(), HEARTBEAT_TIMEOUT_MS);
+      if (document.visibilityState === 'visible') checkConnection();
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
-    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
-  }, []);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [checkConnection]);
 
   const sendMessage = useCallback((event, payload = {}) => {
     if (wsRef.current?.readyState === WebSocket.OPEN) {
