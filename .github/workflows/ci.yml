@@ -58,11 +58,11 @@ jobs:
         run: npm ci --prefix client
 
       - name: Run server tests with coverage
-        run: npx jest --coverage
+        run: npx jest --coverage --detectOpenHandles
         working-directory: server
 
       - name: Run client tests with coverage
-        run: npx jest --coverage
+        run: npx jest --coverage --detectOpenHandles
         working-directory: client
 
       - name: Upload server coverage report
