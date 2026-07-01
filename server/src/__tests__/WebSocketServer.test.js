@@ -183,6 +183,14 @@ describe('WebSocketServer — message validation', () => {
     expect(msg.event).toBe('ERROR');
     await closeClient(client);
   });
+
+  test('PING is answered with PONG, even before JOIN', async () => {
+    const client = await openClient(port);
+    action(client, 'PING');
+    const msg = await nextMsg(client);
+    expect(msg.event).toBe('PONG');
+    await closeClient(client);
+  });
 });
 
 describe('WebSocketServer — HINT_REQUEST', () => {
