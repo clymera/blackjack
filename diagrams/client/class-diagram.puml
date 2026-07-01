@@ -1,0 +1,182 @@
+@startuml client-class-diagram
+title Blackjack Client — Component and Hook Diagram
+
+skinparam classAttributeIconSize 0
+skinparam wrapWidth 250
+
+package "Hooks" {
+  class useWebSocket <<hook>> {
+    returns: connected : boolean
+    returns: sendMessage(event, payload)
+    returns: setListener(fn)
+    returns: setOnConnect(fn)
+    --
+    - wsRef : WebSocket
+    - HEARTBEAT_INTERVAL_MS = 10000
+    - HEARTBEAT_TIMEOUT_MS = 5000
+  }
+
+  class useGameState <<hook>> {
+    returns: screen : 'lobby' | 'game'
+    returns: connected : boolean
+    returns: gameState : object
+    returns: roundResult : object
+    returns: localSeat : int
+    returns: preRoundBalance : number
+    returns: tableInfo : object
+    returns: chatMessages : ChatMessage[]
+    returns: disconnectedSeats : Set<seat>
+    returns: join(name, variant)
+    returns: buyChips(amount)
+    returns: placeBet(amount)
+    returns: hit() / stand() / doubleDown() / split()
+    returns: switchCards() / keepCards()
+    returns: requestHint() / requestSwitchHint()
+    returns: newRound() / leaveTable() / goBack()
+    returns: sendChat(message)
+    --
+    - TOKEN_KEY = 'bj_session_token' (localStorage)
+  }
+  useGameState ..> useWebSocket : uses
+
+  class useIsMobile <<hook>> {
+    returns: boolean (window width < 768px)
+  }
+}
+
+package "App" {
+  class App <<component>> {
+    - showCardCount : boolean
+  }
+  App ..> useGameState : uses
+  App ..> useIsMobile : (via GameTable)
+}
+
+package "Lobby" {
+  class LobbyScreen <<component>> {
+    props: tableInfo, tableInfoError
+    props: connected, joinError
+    props: onJoin(name, variant, showCardCount)
+    props: onRefresh()
+    --
+    - name, selectedVariant, showCardCount
+  }
+  class TableCard <<component>> {
+    props: tableInfo
+  }
+  LobbyScreen o-- TableCard
+}
+App ..> LobbyScreen : renders when\nscreen === 'lobby'
+
+package "JoinScreen (currently unused)" {
+  class JoinScreen <<component>> #line.dashed {
+  }
+  note bottom of JoinScreen
+    Not imported by App.jsx or LobbyScreen —
+    dead code as of this writing (only
+    referenced by its own test file).
+  end note
+}
+
+package "GameTable" {
+  class GameTable <<component>> {
+    props: gameState, roundResult, reshuffled, hint
+    props: localSeat, preRoundBalance, showCardCount
+    props: chatMessages, disconnectedSeats
+    props: onBuyChips, onPlaceBet, onSitOut
+    props: onHit, onStand, onDoubleDown, onSplit, onHint
+    props: onSwitch, onKeep, onSwitchHint
+    props: onNewRound, onLeave, onBack, onSendChat
+    --
+    switches UI by gameState.phase:
+    BETTING → BettingPanel
+    PLAYING/ROUND_RESULT → table + ActionBar
+  }
+
+  class OutOfChipsModal <<local component>> {
+    props: onBuyChips, onLeave
+  }
+  class ResultBanner <<local component>> {
+    props: myResult, dealerScore, playerName, preRoundBalance
+  }
+  note bottom of ResultBanner
+    OutOfChipsModal and ResultBanner are
+    defined and used only inside
+    GameTable.jsx, not separate files.
+  end note
+
+  class BettingPanel <<component>> {
+    props: gameState, localSeat, isMobile
+    props: onBuyChips, onPlaceBet, onSitOut, onLeave, onBack
+    --
+    - betAmount
+  }
+  class ActionBar <<component>> {
+    props: isPlayerTurn, canDoubleDown, canAffordDouble
+    props: canSplit, canAffordSplit, isPreSwitchTurn
+    props: canViewSwitchHint, showNewRound, isMobile
+    props: onHit, onStand, onDoubleDown, onSplit, onHint
+    props: onSwitch, onKeep, onSwitchHint, onNewRound
+  }
+  class DealerArea <<component>> {
+    props: dealer {score, cards, holeCardTier}
+  }
+  class PlayerSeat <<component>> {
+    props: seat, player, isActive, isMobile
+    props: localSeat, turnDeadline, idleHoldDeadline
+  }
+  class HandDisplay <<component>> {
+    props: cards[]
+  }
+  class ScoreBadge <<component>> {
+    props: score
+  }
+  class BetDisplay <<component>> {
+    props: bet, freeBetAmount
+  }
+  class ChipDisplay <<component>> {
+    props: balance
+  }
+  class HintTooltip <<component>> {
+    props: hint {action, reasoning}
+  }
+  class FeedbackPanel <<component>> {
+    props: reshuffled
+  }
+  class ShoeStatus <<component>> {
+    props: shoeInfo {cardsRemaining, totalCards,\nnumDecks, runningCount, trueCount}
+  }
+  class Leaderboard <<component>> {
+    props: players[], localSeat
+  }
+  class VariantBadge <<component>> {
+    props: variant
+  }
+  class ChatWindow <<component>> {
+    props: messages[], onSend, isMobile
+  }
+
+  GameTable o-- OutOfChipsModal
+  GameTable o-- ResultBanner
+  GameTable o-- BettingPanel
+  GameTable o-- ActionBar
+  GameTable o-- DealerArea
+  GameTable o-- "0..6" PlayerSeat
+  GameTable o-- HintTooltip
+  GameTable o-- FeedbackPanel
+  GameTable o-- ShoeStatus
+  GameTable o-- Leaderboard
+  GameTable o-- VariantBadge
+  GameTable o-- ChatWindow
+  GameTable o-- ChipDisplay
+  PlayerSeat o-- HandDisplay
+  PlayerSeat o-- ScoreBadge
+  PlayerSeat o-- BetDisplay
+  DealerArea o-- HandDisplay
+  DealerArea o-- ScoreBadge
+  ResultBanner o-- FeedbackPanel
+  ResultBanner o-- BetDisplay
+}
+App ..> GameTable : renders when\nscreen === 'game'
+
+@enduml

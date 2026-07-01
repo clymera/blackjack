@@ -1,0 +1,78 @@
+@startuml client-activity-diagram-user-flow
+title Blackjack Client — End-to-End User Flow (Activity Diagram)
+
+start
+
+:App mounts;
+:useWebSocket connects;
+:useGameState.fetchTableInfo()\nGET /api/table;
+:LobbyScreen renders table status;
+
+:User enters name,\noptionally picks a variant;
+:User clicks "Join Table";
+:join(name, variant)\n→ sendMessage(JOIN);
+:server replies JOINED;
+:token saved to localStorage;
+:screen = 'game';
+
+while (phase === BETTING?) is (yes)
+  :BettingPanel shown;
+  fork
+    :User sets bet amount\nand clicks "Place Bet";
+    :placeBet(amount)\n→ PLACE_BET;
+  fork again
+    :30s pass with no bet;
+    :seat auto sits-out;
+    :"marked inactive — I'm Back"\nbanner shown;
+    :User clicks "I'm Back";
+    :goBack() → BACK;
+  end fork
+  :GAME_STATE received;
+endwhile (no — phase advanced)
+
+:phase = PLAYING;
+
+if (my seat is the active seat?) then (yes)
+  if (pre-switch decision pending?\n(Blackjack Switch only)) then (yes)
+    :ActionBar shows Switch / Keep\n(+ optional Switch Hint);
+    :switchCards() or keepCards();
+  else (no)
+  endif
+  :ActionBar shows Hit / Stand /\nDouble / Split (as applicable);
+  :User clicks an action\n(optionally requestHint() first);
+  :corresponding sendMessage\n(HIT / STAND / DOUBLE_DOWN / SPLIT);
+else (no — spectating)
+  :Wait for GAME_STATE broadcasts\nas the active seat changes;
+endif
+
+:dealer settles, outcomes computed;
+:phase = ROUND_RESULT;
+:ResultBanner shows win/lose/push\nand net chip change per hand;
+
+while (someone sent NEW_ROUND?) is (not yet)
+  fork
+    :User clicks "Play Again";
+    :newRound() → NEW_ROUND;
+  fork again
+    :30s pass with no click;
+    :seat marked inactive,\nidle-hold countdown shown;
+    :User clicks "I'm Back";
+    :goBack() → BACK;
+  end fork
+endwhile (yes)
+
+:phase = BETTING (next round);
+
+note right
+  Independently of this flow, the socket
+  may drop at any point (network handover,
+  tab backgrounded). useWebSocket detects
+  this via a periodic heartbeat and
+  reconnects automatically, replaying
+  REJOIN with the saved token — see
+  state-diagram-websocket-connection.puml.
+end note
+
+stop
+
+@enduml
