@@ -327,17 +327,16 @@ class WebSocketServer {
     player.isInactive = false;
     this._clearIdleHoldTimer(seat);
 
-    // During BETTING: clear sittingOut immediately so they can bet this round,
-    // and give them a fresh 30s window (not the global deadline, which may be past)
+    // During BETTING: clear sittingOut immediately so they can bet this round.
+    // Both branches get a fresh full window, not the remaining time until the
+    // shared ROUND_RESULT/BETTING deadline — that deadline is what just put
+    // them here, so it's already past by the time they click back.
     if (table.phase === TablePhase.BETTING) {
       player.sittingOut = false;
-      this._clearInactivityTimer(seat);
-      const t = setTimeout(() => this._onInactivityTimeout(seat), this._INACTIVITY_TIMEOUT_MS);
-      if (t.unref) t.unref();
-      this._inactivityTimers.set(seat, t);
+      this._armFreshInactivityTimer(seat);
     } else if (table.phase === TablePhase.ROUND_RESULT) {
       // Give them a fresh window to click New Round
-      this._startBettingTimerForSeat(seat);
+      this._armFreshInactivityTimer(seat);
     }
     // During PLAYING: sittingOut cleared by next newRound()
 
@@ -472,9 +471,9 @@ class WebSocketServer {
     const player = table.getPlayer(seat);
     this._betting.buyChips(player, amount);
 
-    // Buying chips counts as activity — reset the ROUND_RESULT inactivity timer
+    // Buying chips counts as activity — give them a fresh ROUND_RESULT window
     if (table.phase === TablePhase.ROUND_RESULT && !player.isInactive) {
-      this._startBettingTimerForSeat(seat);
+      this._armFreshInactivityTimer(seat);
     }
 
     this._broadcastGameState();
@@ -750,6 +749,15 @@ class WebSocketServer {
     this._clearInactivityTimer(seat);
     const remaining = Math.max(1000, (this._bettingDeadline || Date.now() + this._INACTIVITY_TIMEOUT_MS) - Date.now());
     const t = setTimeout(() => this._onInactivityTimeout(seat), remaining);
+    if (t.unref) t.unref();
+    this._inactivityTimers.set(seat, t);
+  }
+
+  // Gives a seat a full fresh inactivity window from right now, rather than
+  // the remaining time until a shared deadline (which may already be past).
+  _armFreshInactivityTimer(seat) {
+    this._clearInactivityTimer(seat);
+    const t = setTimeout(() => this._onInactivityTimeout(seat), this._INACTIVITY_TIMEOUT_MS);
     if (t.unref) t.unref();
     this._inactivityTimers.set(seat, t);
   }

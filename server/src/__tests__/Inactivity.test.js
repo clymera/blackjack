@@ -40,7 +40,7 @@ function makeStackedShoe(cards) {
   };
 }
 
-function startServer(shoe, { idleHoldMs } = {}) {
+function startServer(shoe, { idleHoldMs, inactivityTimeoutMs } = {}) {
   return new Promise((resolve) => {
     const httpServer = http.createServer();
     const ruleSet = new GameRuleSet();
@@ -49,7 +49,7 @@ function startServer(shoe, { idleHoldMs } = {}) {
     const wss = new WebSocketServer({
       httpServer,
       tableManager,
-      inactivityTimeoutMs: INACTIVITY_MS,
+      inactivityTimeoutMs: inactivityTimeoutMs ?? INACTIVITY_MS,
       seatHoldMs: SEAT_HOLD_MS,
       idleHoldMs: idleHoldMs ?? IDLE_HOLD_MS,
     });
@@ -78,6 +78,21 @@ function nextMsg(client) {
       clearTimeout(timer);
       resolve(JSON.parse(data));
     });
+  });
+}
+
+// Waits for the first message matching `predicate`, ignoring (and not
+// consuming past) any others — needed when multiple unrelated broadcasts
+// (e.g. two players' inactivity timers firing together) can interleave.
+function waitForMsg(client, predicate, timeoutMs = 5000) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error('Timed out waiting for matching message')), timeoutMs);
+    function onMsg(data) {
+      const m = JSON.parse(data);
+      if (predicate(m)) { clearTimeout(t); resolve(m); return; }
+      client.once('message', onMsg);
+    }
+    client.once('message', onMsg);
   });
 }
 
@@ -550,6 +565,69 @@ describe('Inactivity — round result timeout', () => {
     p1.close();
     p2.close();
     await stopServer(httpServer);
+  });
+
+  test('clicking "I\'m Back" after a ROUND_RESULT timeout gives a fresh window, not a ~1s stale one', async () => {
+    // A generous window makes the difference between the buggy stale-deadline
+    // behaviour (re-fires after a hardcoded ~1s floor, since the shared
+    // ROUND_RESULT deadline that just marked them inactive is already past)
+    // and a correct fresh window (re-fires a full window later) easy to see.
+    // Both players' timers fire ~together, so filter on seat rather than
+    // assuming message order/count (avoids racing P2's own broadcasts).
+    const freshWindowMs = 2500;
+    const { httpServer, port } = await startServer(twoPlayerShoe(), { inactivityTimeoutMs: freshWindowMs });
+    const { p1, p2 } = await reachRoundResult(port);
+
+    try {
+      await waitForMsg(p1, m => m.event === 'PLAYER_INACTIVE' && m.payload.seat === 1, freshWindowMs * 2);
+
+      // P1 clicks "I'm Back". Filter for a GAME_STATE that actually reflects
+      // the reset (not just the next one) — P2's own timer fires around the
+      // same moment and can broadcast an intervening GAME_STATE first.
+      const backState = waitForMsg(
+        p1, m => m.event === 'GAME_STATE' && m.payload.players.find(p => p.seat === 1)?.isInactive === false,
+      );
+      action(p1, 'BACK');
+      await backState;
+
+      // Well past the buggy ~1s floor, but comfortably before a fresh window
+      // would elapse — P1 must not have been re-marked inactive yet.
+      const reinactivated = await waitForMsg(
+        p1, m => m.event === 'PLAYER_INACTIVE' && m.payload.seat === 1, freshWindowMs * 0.65,
+      ).then(() => true, () => false);
+
+      expect(reinactivated).toBe(false);
+    } finally {
+      p1.close();
+      p2.close();
+      await stopServer(httpServer);
+    }
+  });
+
+  test('buying chips during ROUND_RESULT gives a fresh window instead of leaving the original deadline in place', async () => {
+    const windowMs = 3000;
+    const { httpServer, port } = await startServer(twoPlayerShoe(), { inactivityTimeoutMs: windowMs });
+    const { p1, p2 } = await reachRoundResult(port);
+
+    try {
+      // Buy chips shortly before the original deadline would fire.
+      await new Promise(r => setTimeout(r, windowMs - 200));
+      const buyState = waitForMsg(p1, m => m.event === 'GAME_STATE');
+      action(p1, 'BUY_CHIPS', { amount: 100 });
+      await buyState;
+
+      // Comfortably past where the original deadline would have fired, but
+      // well before a fresh full window from the BUY_CHIPS moment would elapse.
+      const stayedActive = await waitForMsg(
+        p1, m => m.event === 'PLAYER_INACTIVE' && m.payload.seat === 1, 1800,
+      ).then(() => false, () => true);
+
+      expect(stayedActive).toBe(true);
+    } finally {
+      p1.close();
+      p2.close();
+      await stopServer(httpServer);
+    }
   });
 });
 
