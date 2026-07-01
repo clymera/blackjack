@@ -126,7 +126,7 @@ describe('useWebSocket', () => {
 
     // No PONG arrives within the heartbeat window — the zombie socket is
     // force-closed, which triggers the normal reconnect flow.
-    act(() => { jest.advanceTimersByTime(4000); });
+    act(() => { jest.advanceTimersByTime(5000); });
     expect(zombie.readyState).toBe(MockWebSocket.CLOSED);
 
     act(() => { jest.advanceTimersByTime(2000); });
@@ -143,7 +143,7 @@ describe('useWebSocket', () => {
     expect(socket.sent).toHaveLength(1);
 
     act(() => { socket.receive({ event: 'PONG', payload: {} }); });
-    act(() => { jest.advanceTimersByTime(4000); });
+    act(() => { jest.advanceTimersByTime(5000); });
 
     expect(socket.readyState).toBe(MockWebSocket.OPEN);
     expect(MockWebSocket.instances).toHaveLength(1);
@@ -158,5 +158,48 @@ describe('useWebSocket', () => {
     setVisibility('visible');
 
     expect(socket.sent).toHaveLength(0);
+  });
+
+  test('periodically pings the socket even when the tab never changes visibility', () => {
+    renderHook(() => useWebSocket('ws://test'));
+    act(() => { latestSocket().open(); });
+    const socket = latestSocket();
+
+    expect(socket.sent).toHaveLength(0);
+    act(() => { jest.advanceTimersByTime(10000); });
+
+    expect(JSON.parse(socket.sent[0])).toEqual({ type: 'ACTION', event: 'PING' });
+  });
+
+  test('reconnects a connection that dies silently with no visibility change and no response', () => {
+    renderHook(() => useWebSocket('ws://test'));
+    act(() => { latestSocket().open(); });
+    const zombie = latestSocket();
+
+    // Connection dies at the network level (e.g. carrier NAT timeout) without
+    // ever firing onclose and without the tab ever being backgrounded.
+    act(() => { jest.advanceTimersByTime(10000); }); // periodic ping fires
+    expect(zombie.sent).toHaveLength(1);
+
+    act(() => { jest.advanceTimersByTime(5000); }); // no PONG — force-close
+    expect(zombie.readyState).toBe(MockWebSocket.CLOSED);
+
+    act(() => { jest.advanceTimersByTime(2000); }); // reconnect timer
+    expect(MockWebSocket.instances).toHaveLength(2);
+  });
+
+  test('a message arriving in response to the periodic ping keeps the connection alive', () => {
+    renderHook(() => useWebSocket('ws://test'));
+    act(() => { latestSocket().open(); });
+    const socket = latestSocket();
+
+    act(() => { jest.advanceTimersByTime(10000); });
+    expect(socket.sent).toHaveLength(1);
+
+    act(() => { socket.receive({ event: 'PONG', payload: {} }); });
+    act(() => { jest.advanceTimersByTime(5000); });
+
+    expect(socket.readyState).toBe(MockWebSocket.OPEN);
+    expect(MockWebSocket.instances).toHaveLength(1);
   });
 });
