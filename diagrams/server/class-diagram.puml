@@ -58,18 +58,15 @@ package "Domain — Table" {
   enum TablePhase {
     WAITING
     BETTING
-    SWITCHING
     PLAYING
     ROUND_RESULT
   }
 
-  note right of TablePhase::SWITCHING
-    Defined but never assigned to
-    Table._phase — Blackjack Switch's
-    switch/keep decision is a nested
-    sub-state of PLAYING, gated by
-    canSwitch(seat), not a distinct
-    top-level phase transition.
+  note right of TablePhase
+    Blackjack Switch's switch/keep decision
+    is a nested sub-state of PLAYING, gated
+    by canSwitch(seat) — not a distinct
+    top-level phase.
   end note
 
   class Table {

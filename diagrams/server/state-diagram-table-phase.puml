@@ -16,7 +16,7 @@ state PLAYING {
   [*] --> AwaitingSwitchDecision : requiresSwitchPhase()\n(Blackjack Switch only)
   [*] --> PlayerTurns : otherwise
 
-  AwaitingSwitchDecision : Active player must SWITCH_CARDS\nor KEEP_CARDS before acting.\nTable._phase stays PLAYING throughout —\nthis is a nested sub-state, not TablePhase.SWITCHING.
+  AwaitingSwitchDecision : Active player must SWITCH_CARDS\nor KEEP_CARDS before acting.\nTable._phase stays PLAYING throughout —\nthis is a nested sub-state, not a\nseparate top-level phase.
   AwaitingSwitchDecision --> AwaitingSwitchDecision : next seat's decision pending
   AwaitingSwitchDecision --> PlayerTurns : all seats decided\n(or auto-kept on timeout)
 

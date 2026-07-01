@@ -8,7 +8,6 @@ const MAX_SPLIT_HANDS = 4;
 const TablePhase = {
   WAITING: 'WAITING',
   BETTING: 'BETTING',
-  SWITCHING: 'SWITCHING', // Blackjack Switch: players decide to swap second cards or keep
   PLAYING: 'PLAYING',
   ROUND_RESULT: 'ROUND_RESULT',
 };
