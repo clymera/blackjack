@@ -1,0 +1,63 @@
+@startuml server-activity-diagram-round-lifecycle
+title Blackjack Server — Round Lifecycle (Activity Diagram)
+
+start
+
+:Table in WAITING;
+:Player JOINs;
+:table.startBetting();
+
+while (_allBetsPlaced()?\n(every occupied seat is either\nbet > 0 or sitting out, AND\nat least one **active** seat has bet)) is (not yet)
+  :BETTING phase;
+  fork
+    :Player sends PLACE_BET;
+    :BettingService.placeBet();
+  fork again
+    :30s inactivity timeout fires\nfor a seat;
+    :mark seat sittingOut = true,\nisInactive = true;
+  end fork
+endwhile (yes)
+
+:table.startRound()\n(deals cards, resolves naturals);
+
+if (variant.requiresSwitchPhase()?\n(Blackjack Switch only)) then (yes)
+  :Active seat must SWITCH_CARDS\nor KEEP_CARDS;
+  note right: still Table.phase === PLAYING —\nthis is a nested decision, not a\nseparate TablePhase value.
+else (no)
+endif
+
+while (more seats with an unresolved hand?) is (yes)
+  :Active seat's turn;
+  fork
+    :HIT / STAND / DOUBLE_DOWN / SPLIT;
+  fork again
+    :30s inactivity timeout fires;
+    :auto-stand through remaining hands\n(_autoActForInactive)\nPLAYER_INACTIVE broadcast;
+  end fork
+  :_advanceTurn() to next\nunresolved seat or hand;
+endwhile (no more seats)
+
+:_runDealerTurn()\n(dealer hits per GameRuleSet\nuntil standing/bust);
+:_computeOutcomes();
+:_returnCards() to discard pile;
+:phase = ROUND_RESULT;
+:_settleRound()\n(BettingService.settleHand per player);
+:broadcast GAME_STATE + ROUND_RESULT;
+
+while (any player sent NEW_ROUND?) is (not yet)
+  :ROUND_RESULT phase;
+  fork
+    :Player sends BUY_CHIPS\n(counts as activity, resets timer);
+  fork again
+    :30s inactivity timeout fires\nfor a seat;
+    :mark seat sittingOut = true,\nisInactive = true;
+  end fork
+endwhile (yes)
+
+:table.newRound()\n(re-applies sittingOut for\ninactive/disconnected seats);
+:table.startBetting();
+:phase = BETTING;
+
+stop
+
+@enduml

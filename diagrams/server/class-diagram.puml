@@ -1,0 +1,282 @@
+@startuml server-class-diagram
+title Blackjack Server — Class Diagram
+
+skinparam classAttributeIconSize 0
+skinparam wrapWidth 250
+left to right direction
+
+package "Transport" {
+  class WebSocketServer {
+    - _tm : TableManager
+    - _betting : BettingService
+    - _advisor : BasicStrategyAdvisor
+    - _sessionTokens : Map<token, {seat, name}>
+    - _tokenBySeat : Map<seat, token>
+    - _inactivityTimers : Map<seat, Timeout>
+    - _turnTimer : Timeout
+    - _seatHoldTimers : Map<seat, Timeout>
+    - _idleHoldTimers : Map<seat, Timeout>
+    - _disconnectedSeats : Set<seat>
+    - _chatHistory : ChatMessage[]
+    --
+    + _handleJoin(socket, {name, variant})
+    + _handleRejoin(socket, {token})
+    + _handleBack(socket)
+    + _handlePlaceBet(socket, {amount})
+    + _handleHit(socket)
+    + _handleStand(socket)
+    + _handleDoubleDown(socket)
+    + _handleSplit(socket)
+    + _handleSwitchCards(socket)
+    + _handleKeepCards(socket)
+    + _handleNewRound(socket)
+    + _handleHintRequest(socket)
+    + _onDisconnect(socket)
+    + _onInactivityTimeout(seat)
+    + _expireSeatHold(seat)
+    + _expireIdleHold(seat)
+  }
+
+  class TableManager {
+    - _table : Table
+    - _socketToSeat : Map<socket, seat>
+    - _seatToSocket : Map<seat, socket>
+    --
+    + addConnection(socket, seat)
+    + removeConnection(socket)
+    + getSeat(socket) : seat
+    + getSocket(seat) : socket
+    + broadcast(event, payload)
+    + broadcastExcept(exceptSocket, event, payload)
+    + send(socket, event, payload)
+    + sendError(socket, message)
+    + table : Table
+  }
+}
+
+package "Domain — Table" {
+  enum TablePhase {
+    WAITING
+    BETTING
+    PLAYING
+    ROUND_RESULT
+  }
+
+  note right of TablePhase
+    Blackjack Switch's switch/keep decision
+    is a nested sub-state of PLAYING, gated
+    by canSwitch(seat) — not a distinct
+    top-level phase.
+  end note
+
+  class Table {
+    - _phase : TablePhase
+    - _variant : IGameVariant
+    - _shoe : Shoe
+    - _dealer : Dealer
+    - _activeSeat : int
+    - _switchDecided : Map<seat, boolean>
+    - _outcomes : Map<seat, Outcome[]>
+    --
+    + addPlayer(player) : seat
+    + removePlayer(seat)
+    + getOccupiedSeats() : seat[]
+    + startBetting()
+    + startRound()
+    + playerHit(seat)
+    + playerStand(seat)
+    + playerDoubleDown(seat)
+    + playerSplit(seat)
+    + playerSwitch(seat)
+    + playerKeepCards(seat)
+    + canSwitch(seat) : boolean
+    + canDoubleDown(seat) : boolean
+    + canSplit(seat) : boolean
+    + newRound()
+    + resetToWaiting()
+    + getOutcomes(seat) : Outcome[]
+    - _enterPlaying(activeSeats)
+    - _advanceTurn()
+    - _runDealerTurn()
+    - _computeOutcomes()
+  }
+
+  class Dealer {
+    + hand : Hand
+    --
+    + receiveCard(card)
+    + shouldHit() : boolean
+    + reset()
+  }
+
+  class Shoe {
+    - _cards : Card[]
+    - _discardPile : Card[]
+    - _counter : HiLoCounter
+    --
+    + deal() : Card
+    + returnCards(cards)
+    + shuffle()
+    + needsReshuffle() : boolean
+    + cardsRemaining() : int
+    + runningCount() : int
+    + trueCount(decksRemaining) : number
+  }
+
+  class Deck {
+    + {static} getCards() : Card[]
+  }
+
+  class HiLoCounter {
+    - runningCount : int
+    --
+    + countCard(card)
+    + reset()
+    + trueCount(decksRemaining) : number
+    + {static} hiLoValue(rank) : int
+  }
+
+  class GameRuleSet {
+    + numDecks : int
+    + reshuffleThreshold : number
+    + dealerStandThreshold : int
+    + dealerHitsSoft17 : boolean
+  }
+}
+
+package "Domain — Player" {
+  enum PlayerStatus {
+    PLAYING
+    STANDING
+    BUST
+    BLACKJACK
+  }
+
+  class Player {
+    + name : string
+    + hands : Hand[]
+    + bets : number[]
+    + chipBalance : number
+    + sittingOut : boolean
+    + isInactive : boolean
+    - activeHandIdx : int
+    --
+    + receiveCard(card)
+    + reset()
+    + status : PlayerStatus
+    + currentBet : number
+  }
+
+  class Hand {
+    - _cards : Card[]
+    --
+    + addCard(card)
+    + getCards() : Card[]
+    + getScore() : int
+    + isBust() : boolean
+    + isBlackjack() : boolean
+    + isSoft() : boolean
+  }
+
+  class Card {
+    + suit : string
+    + rank : string
+    --
+    + getValue() : int
+    + getColorTier() : string
+  }
+}
+
+package "Domain — Variants" {
+  interface IGameVariant {
+    + name : string
+    + description : string
+    + modifyRuleSet(baseRuleSet) : GameRuleSet
+    + getInitialHandCount() : int
+    + requiresSwitchPhase() : boolean
+    + canDoubleDown(hand) : boolean
+    + canSplit(hand) : boolean
+    + computeOutcome(ctx) : string
+    + getAdvisor(tier) : IStrategyAdvisor
+  }
+
+  class StandardVariant
+  class BlackjackSwitchVariant
+  class DownUnderVariant
+  class DoubleDownMadnessVariant
+  class FreeBetVariant
+
+  class VariantRegistry {
+    --
+    + get(name) : IGameVariant
+    + list() : {name, description}[]
+  }
+
+  IGameVariant <|.. StandardVariant
+  IGameVariant <|.. BlackjackSwitchVariant
+  IGameVariant <|.. DownUnderVariant
+  IGameVariant <|.. DoubleDownMadnessVariant
+  IGameVariant <|.. FreeBetVariant
+  VariantRegistry o-- "*" IGameVariant : registers
+}
+
+package "Domain — Strategy Advice" {
+  interface IStrategyAdvisor {
+    + getRecommendation(playerHand, dealerUpCard) : string
+    + getActionLabel(playerHand, dealerUpCard) : string
+  }
+
+  class BasicStrategyAdvisor
+  class BlackjackSwitchStrategyAdvisor {
+    + getSwitchRecommendation(hand0, hand1, dealerUpCard) : {action, reasoning}
+  }
+  class DownUnderStrategyAdvisor {
+    - _tier : string
+  }
+  class FreeBetStrategyAdvisor {
+    + getRecommendation(hand, dealerUpCard, isFreeHand) : string
+  }
+  class DoubleDownMadnessAdvisor
+
+  IStrategyAdvisor <|.. BasicStrategyAdvisor
+  IStrategyAdvisor <|.. BlackjackSwitchStrategyAdvisor
+  IStrategyAdvisor <|.. DownUnderStrategyAdvisor
+  IStrategyAdvisor <|.. FreeBetStrategyAdvisor
+  IStrategyAdvisor <|.. DoubleDownMadnessAdvisor
+
+  IGameVariant ..> IStrategyAdvisor : getAdvisor() returns
+}
+
+class BettingService {
+  + buyChips(player, amount)
+  + placeBet(player, amount)
+  + doubleDown(player)
+  + freeDoubleDown(player)
+  + placeSplitBet(player)
+  + placeFreeSplitBet(player)
+  + settleHand(player, outcome, handIndex)
+}
+
+' ── relationships ──
+WebSocketServer "1" *-- "1" TableManager
+WebSocketServer ..> BettingService : uses
+WebSocketServer ..> BasicStrategyAdvisor : default hint advisor
+TableManager "1" *-- "1" Table
+
+Table "1" *-- "1" Dealer
+Table "1" *-- "1" Shoe
+Table "1" o-- "0..6" Player : seats
+Table --> IGameVariant : variant
+Table ..> GameRuleSet : ruleSet
+Table ..> TablePhase
+Table ..> PlayerStatus
+
+Dealer "1" *-- "1" Hand
+Player "1" *-- "1..4" Hand : split hands
+Player ..> PlayerStatus
+
+Shoe "1" *-- "1" HiLoCounter
+Shoe ..> Card : deals
+Deck ..> Card : creates
+
+@enduml
