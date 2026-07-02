@@ -1,0 +1,45 @@
+@startuml server-state-diagram-player-connection
+title Blackjack Server — Seated Player Connection and Activity Lifecycle
+
+[*] --> Seated : JOIN (table.addPlayer)
+
+state "Seated Player" as Seated {
+
+  state "Connection" as Connection {
+    [*] --> Connected
+    Connected --> Disconnected : socket closes,\nother seats occupied\n(_holdSeatOnDisconnect)
+    Connected --> [*] : socket closes,\nsole occupant\n(removed immediately, table reset)
+
+    Disconnected : seat held up to 10 min\n(_startSeatHoldTimer, DEFAULT_SEAT_HOLD_MS)
+    Disconnected --> Connected : REJOIN with valid token\n(_handleRejoin — cancels seat-hold\n+ inactivity + idle-hold timers)
+    Disconnected --> [*] : seat-hold timer expires\n(_expireSeatHold → _cleanupSeat)
+  }
+
+  --
+
+  state "Activity" as Activity {
+    [*] --> Active
+    Active --> Active : any action resets\nthe 30s inactivity timer\n(bet, hit, stand, buy chips, ...)
+    Active --> Inactive : 30s with no action\n(_onInactivityTimeout)\nauto-sits-out / auto-stands
+
+    Inactive : isInactive = true\nheld up to 5 min\n(_startIdleHoldTimer, DEFAULT_IDLE_HOLD_MS)\ncountdown sent to clients
+    Inactive --> Active : BACK message\n(_handleBack — clears isInactive,\ncancels idle-hold timer,\nfresh 30s window)
+    Inactive --> [*] : idle-hold timer expires\n(_expireIdleHold → _cleanupSeat)
+  }
+}
+
+Seated --> [*] : LEAVE (explicit, from any state)\n(_handleLeave → _cleanupSeat)
+
+note bottom of Seated
+  Connection and Activity are independent —
+  a player can be Connected+Inactive (watching
+  their own countdown) just as easily as
+  Disconnected+Active (rejoins before their
+  bet/turn timer would have fired).
+  Either region reaching its terminal state
+  fully removes the seat via _cleanupSeat(),
+  which also resets the table to WAITING if
+  no seats remain occupied.
+end note
+
+@enduml

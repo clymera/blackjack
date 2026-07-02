@@ -112,26 +112,36 @@ class WebSocketServer {
 
     const payload = msg.payload || {};
 
-    switch (msg.event) {
-    case 'JOIN':               return this._handleJoin(socket, payload);
-    case 'REJOIN':             return this._handleRejoin(socket, payload);
-    case 'BACK':               return this._handleBack(socket);
-    case 'HIT':                return this._handleHit(socket);
-    case 'STAND':              return this._handleStand(socket);
-    case 'DOUBLE_DOWN':        return this._handleDoubleDown(socket);
-    case 'SPLIT':              return this._handleSplit(socket);
-    case 'NEW_ROUND':          return this._handleNewRound(socket);
-    case 'BUY_CHIPS':          return this._handleBuyChips(socket, payload);
-    case 'PLACE_BET':          return this._handlePlaceBet(socket, payload);
-    case 'SIT_OUT':            return this._handleSitOut(socket);
-    case 'HINT_REQUEST':       return this._handleHintRequest(socket);
-    case 'SWITCH_CARDS':        return this._handleSwitchCards(socket);
-    case 'KEEP_CARDS':          return this._handleKeepCards(socket);
-    case 'SWITCH_HINT_REQUEST': return this._handleSwitchHintRequest(socket);
-    case 'CHAT':                return this._handleChat(socket, payload);
-    case 'LEAVE':               return this._handleLeave(socket);
-    default:
-      return this._tm.sendError(socket, `Unknown event: "${msg.event}".`);
+    // An uncaught exception here would otherwise crash the whole process —
+    // taking down every table/player, not just the one who triggered it (as
+    // happened when a domain-layer invariant was violated by a message-timing
+    // edge case). Contain it to an ERROR reply for the offending socket.
+    try {
+      switch (msg.event) {
+      case 'PING':               return this._tm.send(socket, 'PONG', {});
+      case 'JOIN':               return this._handleJoin(socket, payload);
+      case 'REJOIN':             return this._handleRejoin(socket, payload);
+      case 'BACK':               return this._handleBack(socket);
+      case 'HIT':                return this._handleHit(socket);
+      case 'STAND':              return this._handleStand(socket);
+      case 'DOUBLE_DOWN':        return this._handleDoubleDown(socket);
+      case 'SPLIT':              return this._handleSplit(socket);
+      case 'NEW_ROUND':          return this._handleNewRound(socket);
+      case 'BUY_CHIPS':          return this._handleBuyChips(socket, payload);
+      case 'PLACE_BET':          return this._handlePlaceBet(socket, payload);
+      case 'SIT_OUT':            return this._handleSitOut(socket);
+      case 'HINT_REQUEST':       return this._handleHintRequest(socket);
+      case 'SWITCH_CARDS':        return this._handleSwitchCards(socket);
+      case 'KEEP_CARDS':          return this._handleKeepCards(socket);
+      case 'SWITCH_HINT_REQUEST': return this._handleSwitchHintRequest(socket);
+      case 'CHAT':                return this._handleChat(socket, payload);
+      case 'LEAVE':               return this._handleLeave(socket);
+      default:
+        return this._tm.sendError(socket, `Unknown event: "${msg.event}".`);
+      }
+    } catch (err) {
+      console.error(`Error handling "${msg.event}":`, err);
+      return this._tm.sendError(socket, 'Something went wrong processing that action.');
     }
   }
 
@@ -326,17 +336,16 @@ class WebSocketServer {
     player.isInactive = false;
     this._clearIdleHoldTimer(seat);
 
-    // During BETTING: clear sittingOut immediately so they can bet this round,
-    // and give them a fresh 30s window (not the global deadline, which may be past)
+    // During BETTING: clear sittingOut immediately so they can bet this round.
+    // Both branches get a fresh full window, not the remaining time until the
+    // shared ROUND_RESULT/BETTING deadline — that deadline is what just put
+    // them here, so it's already past by the time they click back.
     if (table.phase === TablePhase.BETTING) {
       player.sittingOut = false;
-      this._clearInactivityTimer(seat);
-      const t = setTimeout(() => this._onInactivityTimeout(seat), this._INACTIVITY_TIMEOUT_MS);
-      if (t.unref) t.unref();
-      this._inactivityTimers.set(seat, t);
+      this._armFreshInactivityTimer(seat);
     } else if (table.phase === TablePhase.ROUND_RESULT) {
       // Give them a fresh window to click New Round
-      this._startBettingTimerForSeat(seat);
+      this._armFreshInactivityTimer(seat);
     }
     // During PLAYING: sittingOut cleared by next newRound()
 
@@ -471,9 +480,9 @@ class WebSocketServer {
     const player = table.getPlayer(seat);
     this._betting.buyChips(player, amount);
 
-    // Buying chips counts as activity — reset the ROUND_RESULT inactivity timer
+    // Buying chips counts as activity — give them a fresh ROUND_RESULT window
     if (table.phase === TablePhase.ROUND_RESULT && !player.isInactive) {
-      this._startBettingTimerForSeat(seat);
+      this._armFreshInactivityTimer(seat);
     }
 
     this._broadcastGameState();
@@ -508,8 +517,16 @@ class WebSocketServer {
       }
     }
 
-    // Player acted — cancel their betting inactivity timer
+    // Player acted — cancel their betting inactivity timer. A successful bet
+    // proves they're active even if their own inactivity timeout landed the
+    // same tick as this (in-flight) message and already marked them sitting
+    // out — clear that so they aren't left sitting out despite having bet.
     this._clearInactivityTimer(seat);
+    if (player.sittingOut || player.isInactive) {
+      player.sittingOut = false;
+      player.isInactive = false;
+      this._clearIdleHoldTimer(seat);
+    }
 
     if (this._allBetsPlaced()) {
       this._startRound();
@@ -719,7 +736,14 @@ class WebSocketServer {
     const table = this._tm.table;
     const seats = table.getOccupiedSeats();
     if (seats.length === 0) return false;
-    const hasBet = seats.some(s => table.getPlayer(s).currentBet > 0);
+    // A bet from a sitting-out seat doesn't count — Table.startRound() only
+    // deals to non-sitting-out seats, and throws if none remain. A seat can
+    // end up sitting-out with a stale bet already registered (e.g. an
+    // inactivity timeout landing the same tick as an in-flight PLACE_BET), so
+    // this must agree with startRound()'s own active-seat definition.
+    const activeSeats = seats.filter(s => !table.getPlayer(s).sittingOut);
+    if (activeSeats.length === 0) return false;
+    const hasBet = activeSeats.some(s => table.getPlayer(s).currentBet > 0);
     const allReady = seats.every(s => {
       const p = table.getPlayer(s);
       return p.currentBet > 0 || p.sittingOut;
@@ -749,6 +773,15 @@ class WebSocketServer {
     this._clearInactivityTimer(seat);
     const remaining = Math.max(1000, (this._bettingDeadline || Date.now() + this._INACTIVITY_TIMEOUT_MS) - Date.now());
     const t = setTimeout(() => this._onInactivityTimeout(seat), remaining);
+    if (t.unref) t.unref();
+    this._inactivityTimers.set(seat, t);
+  }
+
+  // Gives a seat a full fresh inactivity window from right now, rather than
+  // the remaining time until a shared deadline (which may already be past).
+  _armFreshInactivityTimer(seat) {
+    this._clearInactivityTimer(seat);
+    const t = setTimeout(() => this._onInactivityTimeout(seat), this._INACTIVITY_TIMEOUT_MS);
     if (t.unref) t.unref();
     this._inactivityTimers.set(seat, t);
   }

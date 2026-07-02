@@ -1,0 +1,81 @@
+@startuml server-sequence-diagram-round-flow
+title Blackjack Server — Two-Player Round + a Fixed Race Condition (Sequence Diagram)
+
+actor "Client P1" as C1
+actor "Client P2" as C2
+participant "WebSocketServer" as WSS
+participant "TableManager" as TM
+participant "Table" as T
+participant "BettingService" as BS
+
+== Join ==
+C1 -> WSS : JOIN {name: "Alice"}
+WSS -> T : addPlayer(player)
+WSS -> TM : addConnection(socket, seat=1)
+WSS -> T : startBetting()
+WSS --> C1 : JOINED {seat:1, token}
+WSS -> TM : broadcastExcept(C1, PLAYER_JOINED)
+
+C2 -> WSS : JOIN {name: "Bob"}
+WSS -> T : addPlayer(player)
+WSS -> TM : addConnection(socket, seat=2)
+WSS --> C2 : JOINED {seat:2, token}
+WSS -> TM : broadcastExcept(C2, PLAYER_JOINED)
+WSS -> TM : broadcast(GAME_STATE)
+
+== Betting ==
+C1 -> WSS : PLACE_BET {amount:10}
+WSS -> BS : placeBet(player1, 10)
+WSS -> WSS : _allBetsPlaced()? → false
+WSS -> TM : broadcast(GAME_STATE)
+
+C2 -> WSS : PLACE_BET {amount:10}
+WSS -> BS : placeBet(player2, 10)
+WSS -> WSS : _allBetsPlaced()? → true
+WSS -> T : startRound()
+WSS -> TM : broadcast(GAME_STATE) {phase: PLAYING, activeSeat: 1}
+
+== Playing ==
+C1 -> WSS : STAND
+WSS -> T : playerStand(seat=1)
+WSS -> WSS : _advanceTurn() → seat 2
+WSS -> TM : broadcast(GAME_STATE) {activeSeat: 2}
+
+C2 -> WSS : STAND
+WSS -> T : playerStand(seat=2)
+WSS -> WSS : _advanceTurn() → no seats left
+WSS -> T : _runDealerTurn()
+WSS -> T : _computeOutcomes()
+WSS -> BS : settleHand(player1, outcome)
+WSS -> BS : settleHand(player2, outcome)
+WSS -> TM : broadcast(GAME_STATE) {phase: ROUND_RESULT}
+WSS -> TM : broadcast(ROUND_RESULT)
+
+== New Round ==
+C1 -> WSS : NEW_ROUND
+WSS -> T : newRound()
+WSS -> T : startBetting()
+WSS -> TM : broadcast(GAME_STATE) {phase: BETTING}
+
+== Edge case (fixed): betting-timeout race ==
+note over WSS
+  Seat 1's own 30s inactivity timer fires
+  the same tick as an already in-flight
+  PLACE_BET from that same seat.
+end note
+WSS -> WSS : _onInactivityTimeout(1)\nsittingOut = true, isInactive = true
+C1 -> WSS : PLACE_BET {amount:10}\n(sent before the timeout, arrives after)
+WSS -> BS : placeBet(player1, 10)
+WSS -> WSS : bet accepted while sittingOut —\nclear sittingOut/isInactive\n(a successful bet proves activity)
+WSS -> WSS : _allBetsPlaced() only counts a bet\nfrom a still-**active** seat, matching\nTable.startRound()'s own definition
+WSS -> T : startRound()
+note right of T
+  Previously: could still see every seat
+  "sitting out" and throw "No active
+  players — all are sitting out",
+  an uncaught exception that crashed
+  the whole process for every table.
+end note
+WSS -> TM : broadcast(GAME_STATE) {phase: PLAYING}
+
+@enduml

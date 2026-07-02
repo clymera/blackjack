@@ -1,0 +1,37 @@
+@startuml server-state-diagram-table-phase
+title Blackjack Server — Table.phase State Machine
+
+[*] --> WAITING
+
+WAITING : No round in progress.
+WAITING : Entered on startup, or when\nthe last occupied seat is removed.
+WAITING --> BETTING : first player JOINs\n(table.startBetting())
+
+BETTING : Each seated (non-sitting-out)\nplayer has up to 30s to PLACE_BET.
+BETTING --> BETTING : PLACE_BET (not everyone ready yet)
+BETTING --> PLAYING : all active seats bet,\nor betting timeout auto-sits-out\nthe rest (table.startRound())
+BETTING --> WAITING : last occupied seat removed
+
+state PLAYING {
+  [*] --> AwaitingSwitchDecision : requiresSwitchPhase()\n(Blackjack Switch only)
+  [*] --> PlayerTurns : otherwise
+
+  AwaitingSwitchDecision : Active player must SWITCH_CARDS\nor KEEP_CARDS before acting.\nTable._phase stays PLAYING throughout —\nthis is a nested sub-state, not a\nseparate top-level phase.
+  AwaitingSwitchDecision --> AwaitingSwitchDecision : next seat's decision pending
+  AwaitingSwitchDecision --> PlayerTurns : all seats decided\n(or auto-kept on timeout)
+
+  PlayerTurns : Active seat may HIT, STAND,\nDOUBLE_DOWN, or SPLIT.
+  PlayerTurns --> PlayerTurns : turn advances to next seat
+  PlayerTurns --> DealerTurn : all player hands resolved
+
+  DealerTurn : Dealer hits per GameRuleSet\nuntil standing/bust.
+  DealerTurn --> [*] : outcomes computed
+}
+
+PLAYING --> ROUND_RESULT : dealer turn complete\n(_computeOutcomes, _returnCards)
+
+ROUND_RESULT : Each player has up to 30s to\nclick "Play Again" (NEW_ROUND) or\nBUY_CHIPS (counts as activity).
+ROUND_RESULT --> BETTING : any player sends NEW_ROUND\n(table.newRound() → startBetting())
+ROUND_RESULT --> WAITING : last occupied seat removed
+
+@enduml

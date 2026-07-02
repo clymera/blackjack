@@ -1,0 +1,25 @@
+@startuml client-state-diagram-screen
+title Blackjack Client — Screen State (useGameState.screen)
+
+[*] --> Lobby
+
+Lobby : LobbyScreen renders.\nfetchTableInfo() polls GET /api/table.
+Lobby --> Lobby : SESSION_EXPIRED\n(stale/expired token on auto-REJOIN)\njoinError set: "Session expired — please rejoin."
+Lobby --> Game : user submits Join form\n→ sendMessage(JOIN, {name, variant})\n→ server replies JOINED\nor RECONNECTED (auto REJOIN on connect,\nif a saved token exists)
+
+Game : GameTable renders, driven by\ngameState.phase from the server\n(BETTING / PLAYING / ROUND_RESULT).
+Game --> Game : GAME_STATE / ROUND_RESULT / etc.\nupdate gameState, roundResult, hint, ...
+Game --> Lobby : SESSION_EXPIRED\n(token rejected on reconnect —\nseat was fully removed server-side)
+Game --> Lobby : LEFT\n(explicit "Leave Table",\nlocalStorage token cleared)
+
+note right of Game
+  bj_session_token is written to
+  localStorage on JOINED/RECONNECTED
+  and cleared on SESSION_EXPIRED/LEFT.
+  Whenever the socket (re)connects while
+  screen === 'game', a saved token
+  triggers an automatic REJOIN attempt
+  before the user does anything.
+end note
+
+@enduml

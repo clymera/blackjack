@@ -45,10 +45,10 @@ function startServer(numDecks = 6) {
     const shoe = new Shoe(ruleSet.numDecks, ruleSet.reshuffleThreshold);
     const table = new Table({ shoe, ruleSet });
     const tableManager = new TableManager(table);
-    new WebSocketServer({ httpServer, tableManager });
+    const wss = new WebSocketServer({ httpServer, tableManager });
     httpServer.listen(0, () => {
       const port = httpServer.address().port;
-      resolve({ httpServer, shoe, tableManager, port });
+      resolve({ httpServer, shoe, tableManager, wss, port });
     });
   });
 }
@@ -136,10 +136,10 @@ describe('WebSocketServer — JOIN flow', () => {
 });
 
 describe('WebSocketServer — message validation', () => {
-  let httpServer, port;
+  let httpServer, port, wss;
 
   beforeAll(async () => {
-    ({ httpServer, port } = await startServer());
+    ({ httpServer, port, wss } = await startServer());
   });
 
   afterAll(() => stopServer(httpServer));
@@ -181,6 +181,42 @@ describe('WebSocketServer — message validation', () => {
     action(client, 'STAND');
     const msg = await nextMsg(client);
     expect(msg.event).toBe('ERROR');
+    await closeClient(client);
+  });
+
+  test('PING is answered with PONG, even before JOIN', async () => {
+    const client = await openClient(port);
+    action(client, 'PING');
+    const msg = await nextMsg(client);
+    expect(msg.event).toBe('PONG');
+    await closeClient(client);
+  });
+
+  test('an unexpected error inside a handler sends ERROR instead of crashing the server', async () => {
+    const client = await openClient(port);
+    action(client, 'JOIN', { name: 'CrashTest' });
+    await nextMsg(client); // JOINED (drain)
+
+    // Force a handler to throw, simulating an unforeseen bug (e.g. a domain
+    // invariant violated by a message-timing edge case) without depending on
+    // reproducing one exactly. An uncaught exception here would otherwise
+    // take down the whole process — every table, every player — for a
+    // problem scoped to one message.
+    const original = wss._handleSitOut;
+    wss._handleSitOut = () => { throw new Error('boom'); };
+    try {
+      action(client, 'SIT_OUT');
+      const msg = await nextMsg(client);
+      expect(msg.event).toBe('ERROR');
+    } finally {
+      wss._handleSitOut = original;
+    }
+
+    // Server is still alive and responsive to a normal action afterward.
+    action(client, 'BUY_CHIPS', { amount: 100 });
+    const gs = await nextMsg(client);
+    expect(gs.event).toBe('GAME_STATE');
+
     await closeClient(client);
   });
 });

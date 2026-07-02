@@ -1,0 +1,62 @@
+@startuml client-sequence-diagram-reconnect-heartbeat
+title Blackjack Client — Heartbeat, Silent Death Detection, and Reconnect (Sequence Diagram)
+
+actor "User" as U
+participant "useGameState" as GS
+participant "useWebSocket" as WS
+participant "WebSocket\n(browser API)" as Sock
+participant "Server" as SRV
+
+U -> WS : (tab open, socket healthy)
+WS -> Sock : new WebSocket(url)
+Sock -> SRV : connect
+SRV --> Sock : (open)
+Sock -> WS : onopen
+WS -> GS : onConnectRef()\n(no saved token yet, or\nscreen !== 'game': no-op)
+WS -> Sock : send {ACTION, PING}\n(every 10s)
+Sock -> SRV : PING
+SRV --> Sock : PONG
+Sock -> WS : onmessage(PONG)
+WS -> WS : clear 5s watchdog
+
+== Connection dies silently ==
+note over Sock, SRV
+  Network handover / carrier NAT timeout / tab
+  backgrounded — the OS drops the socket, but
+  neither side gets a clean close frame.
+  readyState still reports OPEN.
+end note
+
+WS -> Sock : send {ACTION, PING}\n(next scheduled tick, or\nimmediately on visibilitychange → visible)
+WS -> WS : start 5s watchdog
+... 5s pass, no message arrives ...
+WS -> Sock : socket.close()\n(forced — treat as dead)
+Sock -> WS : onclose
+WS -> GS : connected = false
+WS -> WS : setTimeout(connect, 2000)
+
+== Reconnect ==
+WS -> Sock : new WebSocket(url)\n(fresh socket)
+Sock -> SRV : connect
+SRV --> Sock : (open)
+Sock -> WS : onopen
+WS -> GS : onConnectRef()
+GS -> GS : token = localStorage.getItem\n('bj_session_token')
+GS -> WS : sendMessage(REJOIN, {token})
+WS -> Sock : send {ACTION, REJOIN}
+Sock -> SRV : REJOIN {token}
+alt token still valid — seat still held
+  SRV --> Sock : RECONNECTED {seat, token, gameState}
+  Sock -> WS : onmessage(RECONNECTED)
+  WS -> GS : listener(RECONNECTED)
+  GS -> GS : gameState restored,\nnew token saved,\nscreen stays 'game'
+  GS -> U : GameTable re-renders\nwith live state
+else seat already removed (idle/seat-hold expired)
+  SRV --> Sock : SESSION_EXPIRED
+  Sock -> WS : onmessage(SESSION_EXPIRED)
+  WS -> GS : listener(SESSION_EXPIRED)
+  GS -> GS : token cleared, screen = 'lobby'
+  GS -> U : LobbyScreen shown,\njoinError set
+end
+
+@enduml

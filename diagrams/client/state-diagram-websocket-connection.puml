@@ -1,0 +1,30 @@
+@startuml client-state-diagram-websocket-connection
+title Blackjack Client — useWebSocket Connection Lifecycle
+
+[*] --> Connecting : connect()\nnew WebSocket(url)
+
+Connecting --> Open : onopen\nconnected = true\nonConnectRef() fires\n(triggers REJOIN if a token is saved)
+Connecting --> Closed : onclose\n(connection failed)
+
+state Open {
+  [*] --> Idle
+  Idle : heartbeat interval running (10s)
+  Idle --> AwaitingPong : every 10s, or\nimmediately on document\nvisibilitychange → visible\n--\nsend {ACTION, PING}
+  AwaitingPong --> Idle : any message arrives\n(PONG, or any real broadcast)\nclears the 5s watchdog
+  AwaitingPong --> [*] : 5s pass with\nno message at all\n→ socket.close()\n("zombie" connection —\nreadyState looked OPEN but\nwas actually dead)
+}
+
+Open --> Closed : onclose\n(server closed it, network\ndropped, or the heartbeat\nwatchdog forced it above)
+
+Closed : connected = false
+Closed --> Connecting : setTimeout(connect, 2000)
+
+note bottom of Closed
+  This is the only path back to
+  Connecting — a "zombie" socket is
+  deliberately forced through Closed
+  rather than reused, so REJOIN always
+  runs again against a fresh socket.
+end note
+
+@enduml
