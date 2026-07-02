@@ -4,6 +4,7 @@ PlantUML source for the blackjack app's design documentation. Diagrams are group
 
 - `server/` — the Node/WebSocket backend (`server/src/`)
 - `client/` — the React frontend (`client/src/`)
+- top level — cross-cutting concerns that don't belong to just one side (currently: deployment topology)
 
 ## Rendering
 
@@ -39,7 +40,13 @@ plantuml -tpng diagrams/server/class-diagram.puml
 | `activity-diagram-user-flow.puml` | End-to-end user journey: join → bet → play → result → next round |
 | `sequence-diagram-reconnect-heartbeat.puml` | The heartbeat/reconnect/REJOIN flow in detail — documents the mobile disconnect bugs that were fixed |
 
+## Deployment diagram
+
+| File | Covers |
+|---|---|
+| `deployment-diagram.puml` | Render + GitHub Actions topology: PR preview / staging / production environments, the deploy-hook and smoke-test flow for each, and the free-tier spin-down behavior |
+
 ## Notes
 
-- The sequence diagrams were added beyond the requested class/state/activity set because this app's hardest bugs so far have all been about *timing* between client and server (reconnect races, betting-timeout races) — a dimension none of the other diagram types capture on their own.
-- Also worth considering later, not included here: a deployment diagram for the Render topology (client static site + server web service + WS upgrade), since that's a recurring source of production-only issues (spin-down, staging vs. prod URLs).
+- The sequence diagrams (one per subsystem) were added beyond the requested class/state/activity set because this app's hardest bugs so far have all been about *timing* between client and server (reconnect races, betting-timeout races) — a dimension none of the other diagram types capture on their own.
+- The deployment diagram was added because several past issues were platform/deployment-specific rather than code-specific (Render free-tier spin-down, staging vs. prod URL mixups).

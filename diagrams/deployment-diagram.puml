@@ -1,0 +1,69 @@
+@startuml deployment-diagram
+title Blackjack — Deployment Topology (Render + GitHub Actions)
+
+actor Player
+
+node "GitHub" {
+  artifact "clymera/blackjack\n(feature branch → dev → main)" as Repo
+  node "GitHub Actions" as Actions {
+    component "ci.yml\n(PR → dev or main:\nlint, test+coverage,\nbuild-check)" as CI
+    component "deploy-staging.yml\n(push → dev)" as DeployStaging
+    component "deploy-prod.yml\n(push → main)" as DeployProd
+  }
+}
+
+cloud "Render — PR Preview\n(ephemeral, per branch,\nRender's native feature)" as PreviewCloud {
+  node "Static Site (preview)" as PreviewClient
+  node "Web Service (preview,\nfree tier)" as PreviewServer
+}
+
+cloud "Render — Staging" as StagingCloud {
+  node "blackjack-client-staging\n(Static Site)" as StagingClient
+  node "blackjack-server-staging\n(Web Service, free tier)" as StagingServer
+}
+
+cloud "Render — Production" as ProdCloud {
+  node "blackjack-client-mewz\n(Static Site, no spin-down)" as ProdClient
+  node "blackjack-server-tfbv\n(Web Service, free tier)" as ProdServer
+}
+
+Repo --> CI : open/update PR
+CI ..> PreviewCloud : Render auto-builds a\npreview environment
+CI ..> Repo : "Post Preview Comment"\njob comments the preview URL
+
+Repo --> DeployStaging : merge to dev
+DeployStaging --> StagingCloud : POST deploy hooks\n(RENDER_DEPLOY_HOOK_*_STAGING)
+DeployStaging --> StagingServer : poll GET /health\n(up to 5 min)
+DeployStaging --> StagingClient : poll root URL\n(up to 3 min)
+DeployStaging --> StagingServer : smoke-test.js --env staging\n(opens a real WebSocket,\nplays a scripted round)
+DeployStaging ..> Repo : on smoke-test failure,\ncomments on the merged PR
+
+Repo --> DeployProd : merge to main
+DeployProd --> ProdCloud : POST deploy hooks\n(RENDER_DEPLOY_HOOK_*_PROD)
+DeployProd --> ProdServer : poll GET /health
+DeployProd --> ProdClient : poll root URL
+DeployProd --> ProdServer : smoke-test.js --env prod
+DeployProd --> Repo : git tag\nv-<UTC timestamp>
+
+Player --> ProdClient : HTTPS\n(loads the built SPA)
+ProdClient --> ProdServer : WSS (game protocol)\n+ HTTPS GET /api/table
+
+note bottom of ProdServer
+  Free-tier web service: spins down after 15 min
+  with no traffic, ~60s cold start on the next
+  request. As of Feb 2026, Render counts active
+  WebSocket traffic itself, so a table with players
+  connected won't get spun down mid-round — only a
+  fully idle table risks the next visitor seeing a
+  cold-start delay.
+end note
+
+note bottom of PreviewCloud
+  render.yaml only declares the two
+  production services below; staging and
+  PR-preview services are separate Render
+  services configured directly in Render's
+  dashboard, not checked into this repo.
+end note
+
+@enduml
