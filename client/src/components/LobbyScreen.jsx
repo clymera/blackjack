@@ -44,15 +44,38 @@ export function LobbyScreen({ tableInfo, tableInfoError, connected, joinError, o
         {canPickVariant && tableInfo?.availableVariants?.length > 1 && (
           <div style={{ marginBottom: '1rem' }}>
             <label style={labelStyle}>Variant</label>
-            <select
-              value={effectiveVariant}
-              onChange={e => setSelectedVariant(e.target.value)}
-              style={{ ...inputStyle, cursor: 'pointer' }}
-            >
-              {tableInfo.availableVariants.map(v => (
-                <option key={v.name} value={v.name}>{v.name}</option>
-              ))}
-            </select>
+            <div style={{ position: 'relative' }}>
+              <select
+                value={effectiveVariant}
+                onChange={e => setSelectedVariant(e.target.value)}
+                style={{
+                  ...inputStyle,
+                  cursor: 'pointer',
+                  appearance: 'none',
+                  WebkitAppearance: 'none',
+                  MozAppearance: 'none',
+                  paddingRight: '2rem',
+                }}
+              >
+                {tableInfo.availableVariants.map(v => (
+                  <option key={v.name} value={v.name}>{v.name}</option>
+                ))}
+              </select>
+              <span
+                aria-hidden="true"
+                style={{
+                  position: 'absolute',
+                  top: '50%',
+                  right: '0.75rem',
+                  transform: 'translateY(-50%)',
+                  pointerEvents: 'none',
+                  color: '#aaa',
+                  fontSize: '0.7rem',
+                }}
+              >
+                &#9660;
+              </span>
+            </div>
             {effectiveVariant && (
               <p style={{ margin: '0.4rem 0 0', color: '#888', fontSize: '0.78rem' }}>
                 {tableInfo.availableVariants.find(v => v.name === effectiveVariant)?.description}
