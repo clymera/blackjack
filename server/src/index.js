@@ -37,6 +37,7 @@ const httpServer = http.createServer((req, res) => {
 
   if (req.method === 'GET' && req.url === '/health') {
     try {
+      const { activity } = metricsCollector.getFullMetrics();
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({
         status:      'ok',
@@ -48,11 +49,21 @@ const httpServer = http.createServer((req, res) => {
           totalCards:     shoe.totalCards(),
           cardsRemaining: shoe.cardsRemaining(),
         },
+        // Brief totals only (no player list) — lets CI smoke tests confirm
+        // metrics are being collected without a separate /metrics call.
+        metrics: {
+          totalRoundsAllTime:   activity.totalRoundsAllTime,
+          totalRoundsToday:     activity.totalRoundsToday,
+          currentActivePlayers: activity.currentActivePlayers,
+        },
       }));
     } catch (err) {
       res.writeHead(503, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ status: 'error', message: err.message }));
     }
+  } else if (req.method === 'GET' && req.url === '/metrics') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(metricsCollector.getFullMetrics()));
   } else if (req.method === 'GET' && req.url === '/api/table') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify({
