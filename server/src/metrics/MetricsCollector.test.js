@@ -35,6 +35,14 @@ describe('MetricsCollector', () => {
     collector = new MetricsCollector(store, wss);
   });
 
+  describe('setWss()', () => {
+    test('replaces the wss used for broadcasting and health snapshots', () => {
+      const laterWss = makeMockWss([makeMockClient(), makeMockClient()]);
+      collector.setWss(laterWss);
+      expect(collector.getHealthSnapshot().activeConnections).toBe(2);
+    });
+  });
+
   describe('onServerStart()', () => {
     test('records a "restart" server event', () => {
       collector.onServerStart();

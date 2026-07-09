@@ -1,4 +1,5 @@
 const http = require('http');
+const path = require('path');
 const { ServerConfig } = require('./ServerConfig');
 const { GameRuleSet } = require('./domain/GameRuleSet');
 const { Shoe } = require('./domain/Shoe');
@@ -6,6 +7,10 @@ const { Table } = require('./domain/Table');
 const { TableManager } = require('./TableManager');
 const { WebSocketServer } = require('./WebSocketServer');
 const { registry } = require('./domain/VariantRegistry');
+const { MetricsStore } = require('./metrics/MetricsStore');
+const { MetricsCollector } = require('./metrics/MetricsCollector');
+
+const METRICS_BROADCAST_INTERVAL_MS = 30000;
 
 const config = ServerConfig.parse();
 const ruleSet = new GameRuleSet({ numDecks: config.numDecks, reshuffleThreshold: config.reshuffleThreshold });
@@ -14,6 +19,9 @@ const variantName = process.env.VARIANT || 'standard';
 const variant = registry.get(variantName) || registry.get('standard');
 const table = new Table({ shoe, ruleSet, variant });
 const tableManager = new TableManager(table);
+
+const metricsStore = new MetricsStore(path.join(__dirname, '..', 'data', 'metrics.db')).initialize();
+const metricsCollector = new MetricsCollector(metricsStore);
 
 // wsServer is assigned after httpServer is created; the health handler closure
 // captures the binding so it sees the live value by the time requests arrive.
@@ -61,7 +69,10 @@ const httpServer = http.createServer((req, res) => {
   }
 });
 
-wsServer = new WebSocketServer({ httpServer, tableManager });
+wsServer = new WebSocketServer({ httpServer, tableManager, metricsCollector });
+
+metricsCollector.onServerStart();
+setInterval(() => metricsCollector.broadcastMetricsUpdate(), METRICS_BROADCAST_INTERVAL_MS).unref();
 
 httpServer.listen(config.port, () => {
   console.log(`Blackjack server listening on port ${config.port}`);
