@@ -1,62 +1,16 @@
-import { useState } from 'react';
-import { useGameState } from './hooks/useGameState';
-import { LobbyScreen } from './components/LobbyScreen';
-import { GameTable } from './components/GameTable';
+import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { AppHeader } from './components/AppHeader';
+import { GameApp } from './components/GameApp';
+import { DashboardPage } from './components/DashboardPage';
 
 export default function App() {
-  const [showCardCount, setShowCardCount] = useState(false);
-
-  const {
-    screen, connected, gameState, roundResult, reshuffled, hint, localSeat, preRoundBalance,
-    joinError, join, buyChips, placeBet, sitOut, hit, stand, doubleDown, split,
-    requestHint, switchCards, keepCards, requestSwitchHint, newRound, leaveTable,
-    tableInfo, tableInfoError, fetchTableInfo, chatMessages, sendChat, disconnectedSeats, goBack,
-  } = useGameState();
-
-  function handleJoin(name, variant, showCount) {
-    setShowCardCount(!!showCount);
-    join(name, variant);
-  }
-
-  if (screen === 'lobby') {
-    return (
-      <LobbyScreen
-        tableInfo={tableInfo}
-        tableInfoError={tableInfoError}
-        connected={connected}
-        onJoin={handleJoin}
-        onRefresh={fetchTableInfo}
-        joinError={joinError}
-      />
-    );
-  }
-
   return (
-    <GameTable
-      gameState={gameState}
-      roundResult={roundResult}
-      reshuffled={reshuffled}
-      hint={hint}
-      localSeat={localSeat}
-      preRoundBalance={preRoundBalance}
-      showCardCount={showCardCount}
-      chatMessages={chatMessages}
-      disconnectedSeats={disconnectedSeats}
-      onSendChat={sendChat}
-      onBuyChips={buyChips}
-      onPlaceBet={placeBet}
-      onSitOut={sitOut}
-      onHit={hit}
-      onStand={stand}
-      onDoubleDown={doubleDown}
-      onSplit={split}
-      onHint={requestHint}
-      onSwitch={switchCards}
-      onKeep={keepCards}
-      onSwitchHint={requestSwitchHint}
-      onNewRound={newRound}
-      onLeave={leaveTable}
-      onBack={goBack}
-    />
+    <BrowserRouter>
+      <AppHeader />
+      <Routes>
+        <Route path="/" element={<GameApp />} />
+        <Route path="/dashboard" element={<DashboardPage />} />
+      </Routes>
+    </BrowserRouter>
   );
 }

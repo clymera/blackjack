@@ -1,0 +1,18 @@
+import '@testing-library/jest-dom';
+import { render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { AppHeader } from '../components/AppHeader';
+
+describe('AppHeader', () => {
+  test('renders a nav link to /dashboard', () => {
+    render(
+      <MemoryRouter>
+        <AppHeader />
+      </MemoryRouter>
+    );
+
+    const link = screen.getByRole('link', { name: /dashboard/i });
+    expect(link).toBeInTheDocument();
+    expect(link).toHaveAttribute('href', '/dashboard');
+  });
+});

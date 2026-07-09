@@ -10,7 +10,13 @@
   },
   "jest": {
     "testEnvironment": "jsdom",
-    "testMatch": ["**/src/**/*.test.js", "**/src/**/*.test.jsx"],
+    "setupFiles": [
+      "<rootDir>/src/jest.setup.js"
+    ],
+    "testMatch": [
+      "**/src/**/*.test.js",
+      "**/src/**/*.test.jsx"
+    ],
     "transform": {
       "^.+\\.(js|jsx)$": "babel-jest"
     },
@@ -28,7 +34,8 @@
   },
   "dependencies": {
     "react": "^19.2.0",
-    "react-dom": "^19.2.7"
+    "react-dom": "^19.2.7",
+    "react-router-dom": "^7.18.1"
   },
   "devDependencies": {
     "@babel/core": "^7.24.0",

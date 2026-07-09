@@ -1,8 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useWebSocket } from './useWebSocket';
+import { WS_URL, API_URL } from '../config';
 
-const WS_URL = import.meta.env.VITE_WS_URL || 'ws://localhost:8080';
-const API_URL = WS_URL.replace('wss://', 'https://').replace('ws://', 'http://');
 const TOKEN_KEY = 'bj_session_token';
 
 export function useGameState() {
