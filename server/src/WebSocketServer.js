@@ -47,11 +47,13 @@ const DEFAULT_SEAT_HOLD_MS = 10 * 60 * 1000;
 const DEFAULT_IDLE_HOLD_MS = 5 * 60 * 1000;
 
 class WebSocketServer {
-  constructor({ httpServer, tableManager, inactivityTimeoutMs = DEFAULT_INACTIVITY_TIMEOUT_MS, seatHoldMs = DEFAULT_SEAT_HOLD_MS, idleHoldMs = DEFAULT_IDLE_HOLD_MS }) {
+  constructor({ httpServer, tableManager, metricsCollector = null, inactivityTimeoutMs = DEFAULT_INACTIVITY_TIMEOUT_MS, seatHoldMs = DEFAULT_SEAT_HOLD_MS, idleHoldMs = DEFAULT_IDLE_HOLD_MS }) {
     this._tm = tableManager;
+    this._metrics = metricsCollector;
     this._advisor = new BasicStrategyAdvisor();
     this._betting = new BettingService();
     this._chatHistory = [];
+    this._roundStartedAt = null;
     this._INACTIVITY_TIMEOUT_MS = inactivityTimeoutMs;
     this._SEAT_HOLD_MS = seatHoldMs;
     this._IDLE_HOLD_MS = idleHoldMs;
@@ -77,6 +79,7 @@ class WebSocketServer {
     this._idleHoldDeadlines = new Map();
 
     this._wss = new ws.WebSocketServer({ server: httpServer });
+    this._metrics?.setWss(this._wss);
     this._wss.on('connection', (socket) => this._onConnection(socket));
 
     setInterval(() => {
@@ -150,6 +153,8 @@ class WebSocketServer {
   _onDisconnect(socket) {
     const seat = this._tm.getSeat(socket);
     if (seat !== null) {
+      const player = this._tm.table.getPlayer(seat);
+      this._metrics?.onPlayerDisconnected(player?.name);
       this._holdSeatOnDisconnect(socket, seat);
     }
   }
@@ -234,6 +239,7 @@ class WebSocketServer {
     }
 
     this._tm.addConnection(socket, seat);
+    this._metrics?.onPlayerConnected(player.name);
 
     // Issue a session token for reconnection
     const token = this._generateToken();
@@ -672,6 +678,7 @@ class WebSocketServer {
 
   _startRound() {
     this._clearAllBettingTimers();
+    this._roundStartedAt = Date.now();
 
     const table = this._tm.table;
 
@@ -711,6 +718,61 @@ class WebSocketServer {
       const player = table.getPlayer(o.seat);
       if (player) o.chipBalance = player.chipBalance;
     });
+
+    this._recordRoundMetrics(table);
+  }
+
+  // Translates domain outcome vocabulary ('win'/'lose'/'push'/'blackjack') to the
+  // metrics vocabulary ('win'/'loss'/'push') — a natural blackjack still counts as a win.
+  _toMetricsOutcome(domainOutcome) {
+    if (domainOutcome === 'blackjack') return 'win';
+    if (domainOutcome === 'lose') return 'loss';
+    return domainOutcome;
+  }
+
+  // Mirrors client/src/components/FeedbackPanel.jsx's verdict() so a decision that
+  // falls back to "hit" because the player couldn't afford to double/split still
+  // counts as correct rather than penalizing strategyAccuracy.
+  _isCorrectDecision(action, recommendation) {
+    const normalized = action === 'doubleDown' ? 'double' : action;
+    if (normalized === recommendation) return true;
+    if (recommendation === 'double' && normalized === 'hit') return true;
+    if (recommendation === 'split' && normalized === 'hit') return true;
+    return false;
+  }
+
+  _recordRoundMetrics(table) {
+    if (!this._metrics) return;
+
+    const seatResults = this._pendingRoundResult.outcomes;
+    const durationSecs = this._roundStartedAt
+      ? Math.max(0, Math.round((Date.now() - this._roundStartedAt) / 1000))
+      : 0;
+
+    this._metrics.onRoundCompleted({
+      variant: table.variant.name,
+      playerCount: seatResults.length,
+      durationSecs,
+      outcomes: seatResults.map(o => this._toMetricsOutcome(o.outcome)),
+    });
+
+    for (const seatResult of seatResults) {
+      const player = table.getPlayer(seatResult.seat);
+      if (!player) continue;
+
+      const decisions = seatResult.actionLog
+        .filter(entry => entry.recommendation)
+        .map(entry => ({ correct: this._isCorrectDecision(entry.action, entry.recommendation) }));
+
+      seatResult.handResults.forEach((handResult, i) => {
+        this._metrics.onPlayerHandCompleted(player.name, {
+          outcome: this._toMetricsOutcome(handResult.outcome),
+          wasBlackjack: player.hands[i] ? player.hands[i].isBlackjack() : false,
+          decisions: i === 0 ? decisions : [],
+          variant: table.variant.name,
+        });
+      });
+    }
   }
 
   // Called after any player action during PLAYING: broadcasts state, starts next turn timer.

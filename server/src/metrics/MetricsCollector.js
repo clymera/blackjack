@@ -15,6 +15,10 @@ class MetricsCollector {
     this._playerVariantCounts = new Map();
   }
 
+  setWss(wss) {
+    this._wss = wss;
+  }
+
   onServerStart() {
     this._startedAt = new Date(Date.now());
     this._store.recordServerEvent('restart', { at: this._startedAt.toISOString() });
