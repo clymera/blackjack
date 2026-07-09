@@ -92,38 +92,38 @@ class MetricsStore {
 
   recordServerEvent(type, value) {
     this._db
-      .prepare(`INSERT INTO server_events (event_type, value, recorded_at) VALUES (?, ?, ?)`)
+      .prepare('INSERT INTO server_events (event_type, value, recorded_at) VALUES (?, ?, ?)')
       .run(type, JSON.stringify(value ?? null), new Date().toISOString());
   }
 
   getRoundsSince(isoTimestamp) {
     return this._db
-      .prepare(`SELECT * FROM rounds WHERE completed_at >= ? ORDER BY completed_at ASC`)
+      .prepare('SELECT * FROM rounds WHERE completed_at >= ? ORDER BY completed_at ASC')
       .all(isoTimestamp)
       .map((row) => ({ ...row, outcome_counts: JSON.parse(row.outcome_counts) }));
   }
 
   getPlayerStats(name) {
-    return this._db.prepare(`SELECT * FROM player_stats WHERE player_name = ?`).get(name);
+    return this._db.prepare('SELECT * FROM player_stats WHERE player_name = ?').get(name);
   }
 
   getAllPlayerStats() {
-    return this._db.prepare(`SELECT * FROM player_stats`).all();
+    return this._db.prepare('SELECT * FROM player_stats').all();
   }
 
   getAggregates() {
     const totalRoundsAllTime = this._db
-      .prepare(`SELECT COUNT(*) AS count FROM rounds`)
+      .prepare('SELECT COUNT(*) AS count FROM rounds')
       .get().count;
 
     const todayStart = new Date();
     todayStart.setUTCHours(0, 0, 0, 0);
     const totalRoundsToday = this._db
-      .prepare(`SELECT COUNT(*) AS count FROM rounds WHERE completed_at >= ?`)
+      .prepare('SELECT COUNT(*) AS count FROM rounds WHERE completed_at >= ?')
       .get(todayStart.toISOString()).count;
 
     const variantRows = this._db
-      .prepare(`SELECT variant, COUNT(*) AS count FROM rounds GROUP BY variant`)
+      .prepare('SELECT variant, COUNT(*) AS count FROM rounds GROUP BY variant')
       .all();
     const variantBreakdown = {};
     for (const row of variantRows) {

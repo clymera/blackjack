@@ -23,7 +23,7 @@ describe('MetricsStore', () => {
 
   test('initialize() creates all three tables', () => {
     const tables = store._db
-      .prepare(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`)
+      .prepare('SELECT name FROM sqlite_master WHERE type = \'table\' ORDER BY name')
       .all()
       .map((row) => row.name);
 
@@ -120,7 +120,7 @@ describe('MetricsStore', () => {
   test('recordServerEvent() inserts a row into server_events', () => {
     store.recordServerEvent('restart', { at: '2026-07-09T10:00:00.000Z' });
 
-    const rows = store._db.prepare(`SELECT * FROM server_events`).all();
+    const rows = store._db.prepare('SELECT * FROM server_events').all();
     expect(rows).toHaveLength(1);
     expect(rows[0].event_type).toBe('restart');
     expect(JSON.parse(rows[0].value)).toEqual({ at: '2026-07-09T10:00:00.000Z' });
