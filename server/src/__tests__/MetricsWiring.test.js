@@ -5,6 +5,7 @@ const { GameRuleSet } = require('../domain/GameRuleSet');
 const { Table } = require('../domain/Table');
 const { TableManager } = require('../TableManager');
 const { WebSocketServer } = require('../WebSocketServer');
+const { openClient, action, nextMsg, collectMsgs } = require('./wsTestHelpers');
 
 jest.setTimeout(5000);
 
@@ -51,38 +52,6 @@ function startServer(shoe, metricsCollector) {
 }
 
 function stopServer(s) { return new Promise(r => s.close(r)); }
-
-function openClient(port) {
-  return new Promise((resolve, reject) => {
-    const client = new ws(`ws://localhost:${port}`);
-    client.once('open', () => resolve(client));
-    client.once('error', reject);
-  });
-}
-
-function action(client, event, payload = {}) {
-  client.send(JSON.stringify({ type: 'ACTION', event, payload }));
-}
-
-function nextMsg(client) {
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('timeout')), 3000);
-    client.once('message', data => { clearTimeout(t); resolve(JSON.parse(data)); });
-  });
-}
-
-function collectMsgs(client, count) {
-  const msgs = [];
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error(`timeout — got ${msgs.length}/${count}`)), 3000);
-    function onMsg(data) {
-      msgs.push(JSON.parse(data));
-      if (msgs.length === count) { clearTimeout(t); resolve(msgs); }
-      else client.once('message', onMsg);
-    }
-    client.once('message', onMsg);
-  });
-}
 
 // Player: K+8=18, Dealer: 7+Kd=17 → player wins by stand
 function winShoe() {

@@ -7,12 +7,12 @@
  */
 
 const http = require('http');
-const ws = require('ws');
 const { Card } = require('../domain/Card');
 const { GameRuleSet } = require('../domain/GameRuleSet');
 const { Table } = require('../domain/Table');
 const { TableManager } = require('../TableManager');
 const { WebSocketServer } = require('../WebSocketServer');
+const { openClient, action, nextMsg, waitForMsg, collectMsgs } = require('./wsTestHelpers');
 
 jest.setTimeout(15000);
 
@@ -58,56 +58,6 @@ function startServer(shoe, { idleHoldMs, inactivityTimeoutMs } = {}) {
 }
 
 function stopServer(s) { return new Promise(r => s.close(r)); }
-
-function openClient(port) {
-  return new Promise((resolve, reject) => {
-    const client = new ws(`ws://localhost:${port}`);
-    client.once('open', () => resolve(client));
-    client.once('error', reject);
-  });
-}
-
-function action(client, event, payload = {}) {
-  client.send(JSON.stringify({ type: 'ACTION', event, payload }));
-}
-
-function nextMsg(client) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Timed out waiting for message')), 5000);
-    client.once('message', (data) => {
-      clearTimeout(timer);
-      resolve(JSON.parse(data));
-    });
-  });
-}
-
-// Waits for the first message matching `predicate`, ignoring (and not
-// consuming past) any others — needed when multiple unrelated broadcasts
-// (e.g. two players' inactivity timers firing together) can interleave.
-function waitForMsg(client, predicate, timeoutMs = 5000) {
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('Timed out waiting for matching message')), timeoutMs);
-    function onMsg(data) {
-      const m = JSON.parse(data);
-      if (predicate(m)) { clearTimeout(t); resolve(m); return; }
-      client.once('message', onMsg);
-    }
-    client.once('message', onMsg);
-  });
-}
-
-function collectMsgs(client, count) {
-  const msgs = [];
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error(`timeout — got ${msgs.length}/${count}`)), 5000);
-    function onMsg(data) {
-      msgs.push(JSON.parse(data));
-      if (msgs.length === count) { clearTimeout(t); resolve(msgs); }
-      else client.once('message', onMsg);
-    }
-    client.once('message', onMsg);
-  });
-}
 
 // P1=K+5(15), P2=7+9(16), Dealer=8+4→K (bust)
 function twoPlayerShoe() {
@@ -164,10 +114,12 @@ describe('Inactivity — session token', () => {
     const { p1, p2, token1 } = await setupTwoPlayers(port);
     const seat1 = 1;
 
-    // P1 disconnects — P2 receives PLAYER_DISCONNECTED
-    const c2event = nextMsg(p2);
+    // P1 disconnects — P2 receives PLAYER_DISCONNECTED, then GAME_STATE
+    // (still BETTING with an unplaced bet, so the disconnect re-broadcasts state).
+    const c2events = collectMsgs(p2, 2);
     p1.close();
-    await c2event;
+    const [disconnMsg] = await c2events;
+    expect(disconnMsg.event).toBe('PLAYER_DISCONNECTED');
 
     // P1 opens a new connection and REJOINs
     const p1new = await openClient(port);
@@ -252,10 +204,11 @@ describe('Inactivity — betting timeout', () => {
     action(p1, 'STAND');
     await Promise.all([r1, r2]); // GAME_STATE(ROUND_RESULT) + ROUND_RESULT
 
-    // P2 sends BACK (clears inactive, signals ready for next round)
-    const [bk1, bk2] = [collectMsgs(p1, 1), collectMsgs(p2, 1)];
+    // P2 sends BACK (clears inactive, signals ready for next round) —
+    // triggers both a GAME_STATE broadcast and a PLAYER_BACK broadcast.
+    const [bk1, bk2] = [collectMsgs(p1, 2), collectMsgs(p2, 2)];
     action(p2, 'BACK');
-    await Promise.all([bk1, bk2]); // PLAYER_BACK or GAME_STATE
+    await Promise.all([bk1, bk2]);
 
     // P1 starts new round
     const [n1, n2] = [collectMsgs(p1, 1), collectMsgs(p2, 1)];

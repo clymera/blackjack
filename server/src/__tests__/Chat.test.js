@@ -1,49 +1,12 @@
 const http = require('http');
-const ws = require('ws');
 const { Shoe } = require('../domain/Shoe');
 const { GameRuleSet } = require('../domain/GameRuleSet');
 const { Table } = require('../domain/Table');
 const { TableManager } = require('../TableManager');
 const { WebSocketServer } = require('../WebSocketServer');
+const { openClient, action, closeClient, nextMsg, collectMsgs } = require('./wsTestHelpers');
 
 jest.setTimeout(8000);
-
-function openClient(port) {
-  return new Promise((resolve, reject) => {
-    const client = new ws(`ws://localhost:${port}`);
-    client.once('open', () => resolve(client));
-    client.once('error', reject);
-  });
-}
-
-function action(client, event, payload = {}) {
-  client.send(JSON.stringify({ type: 'ACTION', event, payload }));
-}
-
-function closeClient(client) {
-  return new Promise((resolve) => {
-    if (client.readyState === ws.WebSocket.CLOSED) return resolve();
-    client.once('close', resolve);
-    client.close();
-  });
-}
-
-function collectMsgs(client, count) {
-  const msgs = [];
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('timeout collecting messages')), 4000);
-    function onMsg(data) {
-      msgs.push(JSON.parse(data));
-      if (msgs.length === count) { clearTimeout(t); resolve(msgs); }
-      else client.once('message', onMsg);
-    }
-    client.once('message', onMsg);
-  });
-}
-
-function nextMsg(client) {
-  return collectMsgs(client, 1).then(msgs => msgs[0]);
-}
 
 function startServer() {
   return new Promise((resolve) => {
@@ -69,13 +32,16 @@ describe('Chat — basic messaging', () => {
     alice = await openClient(port);
     bob   = await openClient(port);
 
-    // Alice joins first; she triggers BETTING → receives JOINED + GAME_STATE
+    // Alice joins first; she triggers BETTING → receives JOINED + GAME_STATE.
+    // Bob's socket is already connected (unseated), so this also broadcasts
+    // TABLE_STATUS to him.
     action(alice, 'JOIN', { name: 'Alice' });
     await collectMsgs(alice, 2);
 
-    // Bob joins; receives JOINED + GAME_STATE; Alice receives PLAYER_JOINED
+    // Bob joins; receives TABLE_STATUS (from Alice's join above) + JOINED +
+    // GAME_STATE; Alice receives PLAYER_JOINED.
     action(bob, 'JOIN', { name: 'Bob' });
-    await collectMsgs(bob, 2);
+    await collectMsgs(bob, 3);
     await collectMsgs(alice, 1); // PLAYER_JOINED
   });
 
