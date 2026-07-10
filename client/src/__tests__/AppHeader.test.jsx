@@ -16,6 +16,18 @@ describe('AppHeader', () => {
     expect(link).toHaveAttribute('href', '/dashboard');
   });
 
+  test('opens the dashboard in a new tab, not in-app navigation', () => {
+    render(
+      <MemoryRouter>
+        <AppHeader />
+      </MemoryRouter>
+    );
+
+    const link = screen.getByRole('link', { name: /dashboard/i });
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'));
+  });
+
   test('renders nothing while already on /dashboard', () => {
     const { container } = render(
       <MemoryRouter initialEntries={['/dashboard']}>
