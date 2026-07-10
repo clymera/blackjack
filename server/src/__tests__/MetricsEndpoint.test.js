@@ -88,6 +88,8 @@ describe('GET /metrics', () => {
     expect(typeof activity.totalRoundsAllTime).toBe('number');
     expect(typeof activity.totalRoundsToday).toBe('number');
     expect(typeof activity.handsPerHour).toBe('number');
+    expect(Array.isArray(activity.hourlyRoundCounts)).toBe(true);
+    expect(activity.hourlyRoundCounts).toHaveLength(12);
     expect(typeof activity.peakConcurrentPlayers).toBe('number');
     expect(typeof activity.currentActivePlayers).toBe('number');
     expect(typeof activity.averageRoundDuration).toBe('number');
