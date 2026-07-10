@@ -15,3 +15,12 @@ body {
 .card-deal {
   animation: card-deal 0.18s ease-out;
 }
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.35; }
+}
+
+.pulse-dot {
+  animation: pulse 1.6s ease-in-out infinite;
+}

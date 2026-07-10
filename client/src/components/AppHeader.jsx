@@ -1,6 +1,11 @@
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 
 export function AppHeader() {
+  const location = useLocation();
+  // DashboardPage has its own "← Back to Game" link, so skip the
+  // self-referential "Dashboard" link while already there.
+  if (location.pathname === '/dashboard') return null;
+
   return (
     <nav style={{
       display: 'flex', justifyContent: 'flex-end', padding: '0.6rem 1rem',

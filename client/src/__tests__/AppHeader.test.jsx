@@ -15,4 +15,14 @@ describe('AppHeader', () => {
     expect(link).toBeInTheDocument();
     expect(link).toHaveAttribute('href', '/dashboard');
   });
+
+  test('renders nothing while already on /dashboard', () => {
+    const { container } = render(
+      <MemoryRouter initialEntries={['/dashboard']}>
+        <AppHeader />
+      </MemoryRouter>
+    );
+
+    expect(container).toBeEmptyDOMElement();
+  });
 });
