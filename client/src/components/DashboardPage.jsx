@@ -1,4 +1,5 @@
 import { useDashboardMetrics } from '../hooks/useDashboardMetrics';
+import { HealthPanel } from './HealthPanel';
 
 export function DashboardPage() {
   const { metrics, isLoading } = useDashboardMetrics();
@@ -13,9 +14,10 @@ export function DashboardPage() {
   }
 
   return (
-    <div style={{ padding: '1.5rem' }}>
+    <div style={{ padding: '1.5rem', maxWidth: '900px', margin: '0 auto' }}>
       <h2>Blackjack Dashboard</h2>
-      <p style={{ color: '#aaa' }}>Metrics loaded — panels coming soon.</p>
+      <HealthPanel health={metrics.health} />
+      <p style={{ color: '#aaa', marginTop: '1rem' }}>More panels coming soon.</p>
     </div>
   );
 }
