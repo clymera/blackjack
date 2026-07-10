@@ -18,7 +18,19 @@ describe('DashboardPage', () => {
 
   test('renders dashboard content once metrics has loaded', () => {
     useDashboardMetrics.mockReturnValue({
-      metrics: { health: {}, activity: {}, players: [] },
+      metrics: {
+        health: {
+          uptime: 120,
+          memoryUsedMB: 40,
+          memoryTotalMB: 80,
+          activeConnections: 1,
+          environment: 'development',
+          serverVersion: '1.0.0',
+          lastRestartAt: new Date().toISOString(),
+        },
+        activity: {},
+        players: [],
+      },
       isLoading: false,
       lastUpdatedAt: new Date(),
     });
@@ -27,5 +39,6 @@ describe('DashboardPage', () => {
 
     expect(screen.getByText(/blackjack dashboard/i)).toBeInTheDocument();
     expect(screen.queryByText(/loading metrics/i)).not.toBeInTheDocument();
+    expect(screen.getByText('Online')).toBeInTheDocument();
   });
 });
