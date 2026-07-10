@@ -1,6 +1,7 @@
 import { useDashboardMetrics } from '../hooks/useDashboardMetrics';
 import { HealthPanel } from './HealthPanel';
 import { ActivityPanel } from './ActivityPanel';
+import { PlayerStatsPanel } from './PlayerStatsPanel';
 
 export function DashboardPage() {
   const { metrics, isLoading } = useDashboardMetrics();
@@ -21,7 +22,9 @@ export function DashboardPage() {
       <div style={{ marginTop: '1rem' }}>
         <ActivityPanel activity={metrics.activity} />
       </div>
-      <p style={{ color: '#aaa', marginTop: '1rem' }}>More panels coming soon.</p>
+      <div style={{ marginTop: '1rem' }}>
+        <PlayerStatsPanel players={metrics.players} />
+      </div>
     </div>
   );
 }

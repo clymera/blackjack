@@ -1,12 +1,5 @@
 import { LineChart, Line, BarChart, Bar, XAxis, YAxis, LabelList } from 'recharts';
-
-const VARIANT_LABELS = {
-  'standard': 'Standard',
-  'double-down-madness': 'Double Down Madness',
-  'down-under': 'Down Under',
-  'free-bet': 'Free Bet',
-  'blackjack-switch': 'Blackjack Switch',
-};
+import { VARIANT_LABELS } from '../utils/variantLabels';
 
 function Stat({ label, value }) {
   return (
