@@ -6,7 +6,7 @@ export function useDashboardMetrics() {
   const [metrics, setMetrics] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [lastUpdatedAt, setLastUpdatedAt] = useState(null);
-  const { setListener } = useWebSocket(WS_URL);
+  const { connected, setListener } = useWebSocket(WS_URL);
 
   const fetchMetrics = useCallback(async () => {
     try {
@@ -33,5 +33,5 @@ export function useDashboardMetrics() {
     });
   }, [setListener]);
 
-  return { metrics, isLoading, lastUpdatedAt };
+  return { metrics, isLoading, lastUpdatedAt, connected };
 }

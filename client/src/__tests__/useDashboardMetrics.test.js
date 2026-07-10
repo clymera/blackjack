@@ -88,4 +88,11 @@ describe('useDashboardMetrics', () => {
     expect(result.current.isLoading).toBe(false);
     expect(result.current.metrics).toBeNull();
   });
+
+  test('exposes the underlying WebSocket connected state', async () => {
+    const { result } = renderHook(() => useDashboardMetrics());
+    await flush();
+
+    expect(result.current.connected).toBe(true);
+  });
 });

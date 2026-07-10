@@ -1,19 +1,6 @@
-import { formatRelativeTime } from '../utils/formatTime';
+import { formatRelativeTime, formatUptime } from '../utils/formatTime';
 
 const DEGRADED_THRESHOLD = 0.9;
-
-function formatUptime(totalSeconds) {
-  const secs = Math.max(0, Math.floor(totalSeconds || 0));
-  const days = Math.floor(secs / 86400);
-  const hours = Math.floor((secs % 86400) / 3600);
-  const minutes = Math.floor((secs % 3600) / 60);
-  const seconds = secs % 60;
-
-  if (days > 0) return `${days}d ${hours}h ${minutes}m`;
-  if (hours > 0) return `${hours}h ${minutes}m`;
-  if (minutes > 0) return `${minutes}m ${seconds}s`;
-  return `${seconds}s`;
-}
 
 function PeopleIcon() {
   return (
