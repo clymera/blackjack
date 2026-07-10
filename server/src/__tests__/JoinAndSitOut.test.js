@@ -1,10 +1,10 @@
 const http = require('http');
-const ws = require('ws');
 const { Card } = require('../domain/Card');
 const { GameRuleSet } = require('../domain/GameRuleSet');
 const { Table } = require('../domain/Table');
 const { TableManager } = require('../TableManager');
 const { WebSocketServer } = require('../WebSocketServer');
+const { openClient, action, collectMsgs } = require('./wsTestHelpers');
 
 jest.setTimeout(6000);
 
@@ -41,30 +41,6 @@ function startServer(shoe) {
 
 function stopServer(s) { return new Promise(r => s.close(r)); }
 
-function openClient(port) {
-  return new Promise((resolve, reject) => {
-    const client = new ws(`ws://localhost:${port}`);
-    client.once('open', () => resolve(client));
-    client.once('error', reject);
-  });
-}
-
-function action(client, event, payload = {}) {
-  client.send(JSON.stringify({ type: 'ACTION', event, payload }));
-}
-
-function collectMsgs(client, count) {
-  const msgs = [];
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error(`timeout — got ${msgs.length}/${count}`)), 4000);
-    function onMsg(data) {
-      msgs.push(JSON.parse(data));
-      if (msgs.length === count) { clearTimeout(t); resolve(msgs); }
-      else client.once('message', onMsg);
-    }
-    client.once('message', onMsg);
-  });
-}
 
 // Round 1 (P1 only): P1=K+8=18, Dealer=7+K-d=17 → P1 wins (4 cards)
 // Round 2 (P1+P2): 6 cards for initial deal (test ends at PLAYING, no further actions needed)
@@ -174,12 +150,13 @@ describe('JoinAndSitOut — SIT_OUT in two-player game', () => {
     p1 = await openClient(port);
     p2 = await openClient(port);
 
-    // Both join
+    // Both join. P2's socket is already connected (unseated) when P1 joins,
+    // so P1's join also broadcasts TABLE_STATUS to P2.
     action(p1, 'JOIN', { name: 'Alice' });
     await collectMsgs(p1, 2); // JOINED + GAME_STATE(BETTING)
     const p1w = collectMsgs(p1, 1); // PLAYER_JOINED
     action(p2, 'JOIN', { name: 'Bob' });
-    await collectMsgs(p2, 2); // JOINED + GAME_STATE(BETTING)
+    await collectMsgs(p2, 3); // TABLE_STATUS + JOINED + GAME_STATE(BETTING)
     await p1w;
 
     // Both buy chips

@@ -1,42 +1,12 @@
 const http = require('http');
-const ws = require('ws');
 const { Shoe } = require('../domain/Shoe');
 const { GameRuleSet } = require('../domain/GameRuleSet');
 const { Table } = require('../domain/Table');
 const { TableManager } = require('../TableManager');
 const { WebSocketServer } = require('../WebSocketServer');
+const { openClient, action, closeClient, nextMsg, collectMsgs } = require('./wsTestHelpers');
 
 jest.setTimeout(15000);
-
-function openClient(port) {
-  return new Promise((resolve, reject) => {
-    const client = new ws(`ws://localhost:${port}`);
-    client.once('open', () => resolve(client));
-    client.once('error', reject);
-  });
-}
-
-function nextMsg(client) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Timed out waiting for message')), 3000);
-    client.once('message', (data) => {
-      clearTimeout(timer);
-      resolve(JSON.parse(data));
-    });
-  });
-}
-
-function action(client, event, payload = {}) {
-  client.send(JSON.stringify({ type: 'ACTION', event, payload }));
-}
-
-function closeClient(client) {
-  return new Promise((resolve) => {
-    if (client.readyState === ws.WebSocket.CLOSED) return resolve();
-    client.once('close', resolve);
-    client.close();
-  });
-}
 
 function startServer(numDecks = 6) {
   return new Promise((resolve) => {
@@ -55,21 +25,6 @@ function startServer(numDecks = 6) {
 
 function stopServer(httpServer) {
   return new Promise((resolve) => httpServer.close(resolve));
-}
-
-// Collects `count` messages with a single chained listener so no message is missed
-// when multiple messages arrive in the same TCP chunk.
-function collectMsgs(client, count) {
-  const msgs = [];
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('timeout collecting messages')), 8000);
-    function onMsg(data) {
-      msgs.push(JSON.parse(data));
-      if (msgs.length === count) { clearTimeout(t); resolve(msgs); }
-      else client.once('message', onMsg);
-    }
-    client.once('message', onMsg);
-  });
 }
 
 // Joins, buys chips, bets, and returns [JOINED, GAME_STATE(PLAYING)].
@@ -195,7 +150,7 @@ describe('WebSocketServer — message validation', () => {
   test('an unexpected error inside a handler sends ERROR instead of crashing the server', async () => {
     const client = await openClient(port);
     action(client, 'JOIN', { name: 'CrashTest' });
-    await nextMsg(client); // JOINED (drain)
+    await collectMsgs(client, 2); // JOINED + GAME_STATE(BETTING) (drain)
 
     // Force a handler to throw, simulating an unforeseen bug (e.g. a domain
     // invariant violated by a message-timing edge case) without depending on
