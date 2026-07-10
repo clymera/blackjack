@@ -231,13 +231,43 @@ describe('MetricsCollector', () => {
       ]);
     });
 
-    test('handsPerHour sums player_count from rounds in the last 60 minutes', () => {
-      store.getRoundsSince.mockReturnValue([{ player_count: 2 }, { player_count: 3 }]);
+    test('handsPerHour sums player_count from rounds in the current hour bucket', () => {
+      const now = 1_700_000_000_000;
+      jest.spyOn(Date, 'now').mockReturnValue(now);
+      store.getRoundsSince.mockReturnValue([
+        { player_count: 2, completed_at: new Date(now - 10 * 60 * 1000).toISOString() }, // 10 min ago
+        { player_count: 3, completed_at: new Date(now - 30 * 60 * 1000).toISOString() }, // 30 min ago
+      ]);
+
       expect(collector.getFullMetrics().activity.handsPerHour).toBe(5);
+      Date.now.mockRestore();
     });
 
     test('averageRoundDuration is 0 with no rounds recorded', () => {
       expect(collector.getFullMetrics().activity.averageRoundDuration).toBe(0);
+    });
+  });
+
+  describe('hourlyRoundCounts', () => {
+    test('buckets rounds into 12 hourly slots, oldest first', () => {
+      const now = 1_700_000_000_000;
+      jest.spyOn(Date, 'now').mockReturnValue(now);
+      store.getRoundsSince.mockReturnValue([
+        { player_count: 4, completed_at: new Date(now - 11 * 60 * 60 * 1000).toISOString() }, // ~11h ago
+        { player_count: 2, completed_at: new Date(now - 5 * 60 * 1000).toISOString() },       // current hour
+      ]);
+
+      const { hourlyRoundCounts } = collector.getFullMetrics().activity;
+      expect(hourlyRoundCounts).toHaveLength(12);
+      expect(hourlyRoundCounts[0]).toBe(4);
+      expect(hourlyRoundCounts[11]).toBe(2);
+      expect(hourlyRoundCounts.slice(1, 11).every((n) => n === 0)).toBe(true);
+      Date.now.mockRestore();
+    });
+
+    test('returns all zeros when there are no recent rounds', () => {
+      store.getRoundsSince.mockReturnValue([]);
+      expect(collector.getFullMetrics().activity.hourlyRoundCounts).toEqual(new Array(12).fill(0));
     });
   });
 

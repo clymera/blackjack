@@ -2,7 +2,8 @@ const ws = require('ws');
 const { version } = require('../../package.json');
 
 const OUTCOMES = ['win', 'loss', 'push'];
-const HANDS_PER_HOUR_WINDOW_MS = 60 * 60 * 1000;
+const HOURLY_BUCKET_MS = 60 * 60 * 1000;
+const HOURLY_BUCKET_COUNT = 12;
 const EPOCH_ISO = new Date(0).toISOString();
 
 class MetricsCollector {
@@ -89,13 +90,15 @@ class MetricsCollector {
   getFullMetrics() {
     const aggregates = this._store.getAggregates();
     const players = this._store.getAllPlayerStats().map((row) => this._formatPlayer(row));
+    const hourlyRoundCounts = this._hourlyRoundCounts();
 
     return {
       health: this.getHealthSnapshot(),
       activity: {
         totalRoundsAllTime: aggregates.totalRoundsAllTime,
         totalRoundsToday: aggregates.totalRoundsToday,
-        handsPerHour: this._handsPerHour(),
+        handsPerHour: hourlyRoundCounts[HOURLY_BUCKET_COUNT - 1],
+        hourlyRoundCounts,
         peakConcurrentPlayers: this._peakConcurrentPlayers,
         currentActivePlayers: this._currentActivePlayers,
         averageRoundDuration: this._averageRoundDuration(),
@@ -133,10 +136,22 @@ class MetricsCollector {
     return favorite;
   }
 
-  _handsPerHour() {
-    const since = new Date(Date.now() - HANDS_PER_HOUR_WINDOW_MS).toISOString();
-    const recentRounds = this._store.getRoundsSince(since);
-    return recentRounds.reduce((sum, round) => sum + round.player_count, 0);
+  // Buckets rounds from the last HOURLY_BUCKET_COUNT hours into one hand-count
+  // per hour, oldest first. The last entry is the current (most recent) hour —
+  // the same window handsPerHour used before this was introduced.
+  _hourlyRoundCounts() {
+    const now = Date.now();
+    const since = new Date(now - HOURLY_BUCKET_COUNT * HOURLY_BUCKET_MS).toISOString();
+    const rounds = this._store.getRoundsSince(since);
+
+    const buckets = new Array(HOURLY_BUCKET_COUNT).fill(0);
+    for (const round of rounds) {
+      const roundTime = new Date(round.completed_at).getTime();
+      const bucketsAgo = Math.floor((now - roundTime) / HOURLY_BUCKET_MS);
+      const idx = HOURLY_BUCKET_COUNT - 1 - bucketsAgo;
+      if (idx >= 0 && idx < HOURLY_BUCKET_COUNT) buckets[idx] += round.player_count;
+    }
+    return buckets;
   }
 
   _averageRoundDuration() {
