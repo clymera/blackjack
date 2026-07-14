@@ -5,6 +5,7 @@ const VARIANT_LABELS = {
   'free-bet': 'Free Bet',
   'blackjack-switch': 'Blackjack Switch',
   'zappit': 'Zappit',
+  'zombie': 'Zombie',
 };
 
 const DDM_RULES = [
@@ -61,6 +62,17 @@ const ZAPPIT_RULES = [
   'Split aces: one card each, no re-splitting',
 ].join('\n');
 
+const ZOMBIE_RULES = [
+  'Dealer up-card 7-A + player bust (incl. after double/split) → bet is "boxed"',
+  'Boxed bet wins (paid 1:1) if the dealer then busts with 23+',
+  'Boxed bet loses if the dealer busts with exactly 22, or doesn\'t bust',
+  'Dealer up-card 2-6: a bust just loses normally, no boxing',
+  'Dealer 22 → all other standing hands push (blackjack still wins)',
+  'Dealer hits soft 17, peeks for blackjack',
+  'Double on any two-card hand; double after split',
+  'Split aces: one card each, no re-splitting',
+].join('\n');
+
 const RULE_SUMMARIES = {
   'standard': 'Standard 6-deck blackjack\nDealer stands on soft 17\nDouble on 9–11\nBlackjack pays 3:2',
   'double-down-madness': DDM_RULES,
@@ -68,6 +80,7 @@ const RULE_SUMMARIES = {
   'free-bet': FREE_BET_RULES,
   'blackjack-switch': SWITCH_RULES,
   'zappit': ZAPPIT_RULES,
+  'zombie': ZOMBIE_RULES,
 };
 
 export function VariantBadge({ variant }) {

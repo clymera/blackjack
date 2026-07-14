@@ -30,4 +30,17 @@ describe('VariantBadge', () => {
     render(<VariantBadge variant="some-future-variant" />);
     expect(screen.getByText('some-future-variant')).toBeInTheDocument();
   });
+
+  test('renders the "Zombie" label for the zombie variant', () => {
+    render(<VariantBadge variant="zombie" />);
+    expect(screen.getByText('Zombie')).toBeInTheDocument();
+  });
+
+  test('zombie tooltip describes the boxed-bust and push-22 rules', () => {
+    render(<VariantBadge variant="zombie" />);
+    const badge = screen.getByText('Zombie');
+    expect(badge).toHaveAttribute('title', expect.stringContaining('bet is "boxed"'));
+    expect(badge).toHaveAttribute('title', expect.stringContaining('wins (paid 1:1) if the dealer then busts with 23+'));
+    expect(badge).toHaveAttribute('title', expect.stringContaining('loses if the dealer busts with exactly 22'));
+  });
 });

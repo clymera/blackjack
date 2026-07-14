@@ -83,6 +83,21 @@ function SingleHand({ hand, isActiveHand, isSplit }) {
             {badge.label}
           </span>
         )}
+        {hand.boxed && (
+          <span
+            data-testid="boxed-badge"
+            style={{
+              fontSize: '0.7rem',
+              padding: '0.15rem 0.45rem',
+              background: '#1a4d2e',
+              borderRadius: '4px',
+              color: '#7fffa0',
+              fontWeight: 'bold',
+            }}
+          >
+            🧟 Boxed
+          </span>
+        )}
         {isSplit && isActiveHand && (
           <span style={{ fontSize: '0.65rem', color: '#3d8b3d', fontWeight: 'bold' }}>▶</span>
         )}
@@ -105,7 +120,8 @@ export function PlayerSeat({ player, isActive, isLocal, turnDeadline, isDisconne
   const hands = hasSplit
     ? player.hands
     : [{ cards: player.cards, score: player.score, bet: player.currentBet,
-         freeBetAmount: player.hands?.[0]?.freeBetAmount ?? 0, status: player.status }];
+         freeBetAmount: player.hands?.[0]?.freeBetAmount ?? 0, status: player.status,
+         boxed: player.hands?.[0]?.boxed ?? false }];
 
   return (
     <div

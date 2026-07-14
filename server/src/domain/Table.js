@@ -719,6 +719,7 @@ class Table {
     const dealerScore = this._dealer.hand.getScore();
     const dealerBJ = this._dealer.hand.isBlackjack();
     const dealerBust = this._dealer.hand.isBust();
+    const dealerUpCard = this._dealer.hand.getCards()[0];
 
     for (const seat of this.getOccupiedSeats()) {
       const player = this._seats[seat - 1];
@@ -735,6 +736,7 @@ class Table {
           dealerBust,
           switchHappened,
           zapHappened,
+          dealerUpCard,
         })
       );
     }
