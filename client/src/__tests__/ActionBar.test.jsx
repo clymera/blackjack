@@ -115,6 +115,18 @@ describe('ActionBar — Zappit zap/decline decision', () => {
     expect(onDeclineZap).toHaveBeenCalledTimes(1);
   });
 
+  test('shows a Zap Hint button during the zap decision', () => {
+    render(<ActionBar isPlayerTurn={true} isPreZapTurn={true} onZap={() => {}} onDeclineZap={() => {}} onHit={() => {}} onStand={() => {}} onHint={() => {}} />);
+    expect(screen.getByRole('button', { name: /zap hint/i })).toBeInTheDocument();
+  });
+
+  test('calls onHint when Zap Hint button clicked', () => {
+    const onHint = jest.fn();
+    render(<ActionBar isPlayerTurn={true} isPreZapTurn={true} onZap={() => {}} onDeclineZap={() => {}} onHit={() => {}} onStand={() => {}} onHint={onHint} />);
+    fireEvent.click(screen.getByRole('button', { name: /zap hint/i }));
+    expect(onHint).toHaveBeenCalledTimes(1);
+  });
+
   test('normal Hit/Stand row shown when isPreZapTurn=false', () => {
     render(<ActionBar isPlayerTurn={true} isPreZapTurn={false} onHit={() => {}} onStand={() => {}} onHint={() => {}} />);
     expect(screen.getByRole('button', { name: /hit/i })).toBeInTheDocument();

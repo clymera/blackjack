@@ -1,6 +1,7 @@
 const ACTION_LABELS = {
   hit: 'Hit', stand: 'Stand', doubleDown: 'Double Down', split: 'Split',
   switch: 'Switch', keep: 'Keep',
+  zap: 'Zap', decline: 'Decline',
 };
 
 // Normalize action to the strategy advisor's vocab for comparison.
@@ -70,17 +71,26 @@ function FeedbackRow({ label, action, recommendation, reasoning, _index }) {
   );
 }
 
-export function FeedbackPanel({ actionLog, switchAction }) {
+export function FeedbackPanel({ actionLog, switchAction, zapAction }) {
   const hasSwitch = switchAction && switchAction.action;
+  const hasZap = zapAction && zapAction.action;
   const hasPlay = actionLog && actionLog.length > 0;
 
-  if (!hasSwitch && !hasPlay) {
+  if (!hasSwitch && !hasZap && !hasPlay) {
     return <p style={{ color: '#aaa', fontSize: '0.85rem' }}>No decisions to review.</p>;
   }
 
   return (
     <div data-testid="feedback-panel" style={{ marginTop: '0.75rem' }}>
       <h4 style={{ margin: '0 0 0.5rem', color: '#ccc', fontSize: '0.9rem' }}>Decision Review</h4>
+      {hasZap && (
+        <FeedbackRow
+          label="ZAP"
+          action={zapAction.action}
+          recommendation={zapAction.recommendation}
+          reasoning={zapAction.reasoning}
+        />
+      )}
       {hasSwitch && (
         <FeedbackRow
           label="SW"
