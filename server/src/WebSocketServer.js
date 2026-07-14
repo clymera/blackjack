@@ -588,8 +588,12 @@ class WebSocketServer {
 
     const advisor = this._tm.table.variant.getAdvisor(this._tm.table.holeCardTier) || this._advisor;
     const isFreeHand = (player.freeBetAmounts?.[player._activeHandIdx] ?? 0) > 0;
-    const action = advisor.getRecommendation(player.hand, dealerUpCard, isFreeHand);
-    const reasoning = this._buildReasoning(player.hand, dealerUpCard, advisor, isFreeHand, table.holeCardTier);
+    // Third advisor argument is interpreted per-variant: FreeBetStrategyAdvisor
+    // reads it as isFreeHand, ZappitStrategyAdvisor as canZap. Each is always
+    // false for the other's variant, so combining them is safe.
+    const advisorContext = isFreeHand || table.canZap(seat);
+    const action = advisor.getRecommendation(player.hand, dealerUpCard, advisorContext);
+    const reasoning = this._buildReasoning(player.hand, dealerUpCard, advisor, advisorContext, table.holeCardTier);
     this._tm.send(socket, 'HINT_RESPONSE', { action, reasoning });
   }
 
@@ -1273,7 +1277,7 @@ class WebSocketServer {
     };
   }
 
-  _buildReasoning(playerHand, dealerUpCard, advisor, isFreeHand = false, holeCardTier = null) {
+  _buildReasoning(playerHand, dealerUpCard, advisor, advisorContext = false, holeCardTier = null) {
     const score = playerHand.getScore();
     const soft = playerHand.isSoft();
     const cards = playerHand.getCards();
@@ -1281,7 +1285,7 @@ class WebSocketServer {
     const handDesc = isPair
       ? `pair of ${cards[0].rank}s`
       : `${soft ? 'soft' : 'hard'} ${score}`;
-    const label = advisor.getActionLabel(playerHand, dealerUpCard, isFreeHand);
+    const label = advisor.getActionLabel(playerHand, dealerUpCard, advisorContext);
     const downUnderNote = _downUnderHoleCardNote(holeCardTier, dealerUpCard);
     return `${label} — ${handDesc} vs dealer ${dealerUpCard.rank}${downUnderNote}`;
   }

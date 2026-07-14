@@ -197,24 +197,201 @@ describe('ZappitVariant.computeOutcome()', () => {
   });
 });
 
-// ── ZappitStrategyAdvisor — placeholder, always stand ────────────────────────
+// ── ZappitStrategyAdvisor — hard totals (from zappit_strategy.txt) ──────────
 
-describe('ZappitStrategyAdvisor — placeholder (all stand)', () => {
+describe('ZappitStrategyAdvisor — hard totals', () => {
   const adv = new ZappitStrategyAdvisor();
 
   test.each([
-    ['5', '3', '7', 'hard 8'],
-    ['9', '7', '6', 'hard 16'],
-    ['K', '8', '2', 'hard 18'],
-    ['A', '5', '6', 'soft 16'],
-    ['8', '8', '7', 'pair 8s'],
-    ['A', 'A', '5', 'pair aces'],
-  ])('%s + %s vs dealer %s → stand (%s)', (r1, r2, dUp) => {
-    expect(adv.getRecommendation(makeHand(r1, r2), c(dUp))).toBe('stand');
+    ['4','5','6','double','hard 9 vs 6 (D)'],
+    ['4','5','5','hit',   'hard 9 vs 5'],
+    ['4','5','2','hit',   'hard 9 vs 2'],
+    ['4','6','8','double','hard 10 vs 8 (D)'],
+    ['4','6','9','hit',   'hard 10 vs 9'],
+    ['5','6','9','double','hard 11 vs 9 (D)'],
+    ['5','6','10','hit',  'hard 11 vs 10'],
+    ['7','5','5','stand', 'hard 12 vs 5'],
+    ['7','5','6','stand', 'hard 12 vs 6'],
+    ['7','5','4','hit',   'hard 12 vs 4'],
+    ['7','5','7','hit',   'hard 12 vs 7'],
+    ['7','6','2','hit',   'hard 13 vs 2'],
+    ['7','6','3','stand', 'hard 13 vs 3'],
+    ['7','6','6','stand', 'hard 13 vs 6'],
+    ['7','6','7','hit',   'hard 13 vs 7'],
+    ['8','6','6','stand', 'hard 14 vs 6'],
+    ['8','6','7','hit',   'hard 14 vs 7'],
+    ['9','6','6','stand', 'hard 15 vs 6'],
+    ['9','6','7','hit',   'hard 15 vs 7'],
+    ['9','7','6','stand', 'hard 16 vs 6'],
+    ['9','7','7','hit',   'hard 16 vs 7'],
+    ['9','8','2','stand', 'hard 17 vs 2'],
+    ['9','8','A','stand', 'hard 17 vs A'],
+  ])('%s+%s vs dealer %s → %s (%s)', (r1, r2, dUp, expected) => {
+    expect(adv.getRecommendation(makeHand(r1, r2), c(dUp))).toBe(expected);
   });
 
-  test('getActionLabel returns "Stand"', () => {
-    expect(adv.getActionLabel(makeHand('9', '7'), c('6'))).toBe('Stand');
+  test('hard 21 (3 cards, no ace) vs A → stand', () => {
+    expect(adv.getRecommendation(makeHand('9', '6', '6'), c('A'))).toBe('stand');
+  });
+});
+
+describe('ZappitStrategyAdvisor — soft totals', () => {
+  const adv = new ZappitStrategyAdvisor();
+
+  test.each([
+    ['A','2','6','hit',   'soft 13 vs 6'],
+    ['A','3','6','hit',   'soft 14 vs 6'],
+    ['A','4','6','hit',   'soft 15 vs 6'],
+    ['A','5','6','double','soft 16 vs 6 (D)'],
+    ['A','5','5','hit',   'soft 16 vs 5'],
+    ['A','5','7','hit',   'soft 16 vs 7'],
+    ['A','6','5','double','soft 17 vs 5 (D)'],
+    ['A','6','6','double','soft 17 vs 6 (D)'],
+    ['A','6','4','hit',   'soft 17 vs 4'],
+    ['A','6','7','hit',   'soft 17 vs 7'],
+    ['A','7','2','stand', 'soft 18 vs 2'],
+    ['A','7','4','stand', 'soft 18 vs 4'],
+    ['A','7','5','double','soft 18 vs 5 (DS)'],
+    ['A','7','6','double','soft 18 vs 6 (DS)'],
+    ['A','7','7','stand', 'soft 18 vs 7'],
+    ['A','7','8','stand', 'soft 18 vs 8'],
+    ['A','7','9','hit',   'soft 18 vs 9'],
+    ['A','7','10','hit',  'soft 18 vs 10'],
+    ['A','7','A','hit',   'soft 18 vs A'],
+    ['A','8','2','stand', 'soft 19 vs 2'],
+    ['A','8','A','stand', 'soft 19 vs A'],
+    ['A','9','6','stand', 'soft 20 vs 6'],
+  ])('%s+%s vs dealer %s → %s (%s)', (r1, r2, dUp, expected) => {
+    expect(adv.getRecommendation(makeHand(r1, r2), c(dUp))).toBe(expected);
+  });
+
+  test('DS degrades to stand (not hit) on a 3-card hand', () => {
+    const h = makeHand('A', '2', '5'); // A+2+5 = soft 18, 3 cards
+    expect(adv.getRecommendation(h, c('6'))).toBe('stand');
+  });
+});
+
+describe('ZappitStrategyAdvisor — pairs', () => {
+  const adv = new ZappitStrategyAdvisor();
+
+  test.each([
+    ['2','2','2','hit',   '2s vs 2'],
+    ['2','2','5','split', '2s vs 5'],
+    ['2','2','7','split', '2s vs 7'],
+    ['2','2','8','hit',   '2s vs 8'],
+    ['3','3','5','split', '3s vs 5'],
+    ['4','4','5','hit',   '4s vs 5 — never split'],
+    ['4','4','6','hit',   '4s vs 6 — never split'],
+    ['5','5','8','double','5s vs 8 — never split, play as hard 10'],
+    ['5','5','9','hit',   '5s vs 9'],
+    ['6','6','2','hit',   '6s vs 2'],
+    ['6','6','4','split', '6s vs 4'],
+    ['6','6','6','split', '6s vs 6'],
+    ['6','6','7','hit',   '6s vs 7'],
+    ['7','7','2','stand', '7s vs 2'],
+    ['7','7','3','split', '7s vs 3'],
+    ['7','7','7','split', '7s vs 7'],
+    ['7','7','8','hit',   '7s vs 8'],
+    ['8','8','2','split', '8s vs 2'],
+    ['8','8','8','split', '8s vs 8'],
+    ['8','8','9','hit',   '8s vs 9 (no zap requested)'],
+    ['9','9','2','stand', '9s vs 2'],
+    ['9','9','4','split', '9s vs 4'],
+    ['9','9','7','stand', '9s vs 7'],
+    ['9','9','8','split', '9s vs 8'],
+    ['9','9','9','split', '9s vs 9 (no zap requested)'],
+    ['9','9','10','stand','9s vs 10'],
+    ['9','9','A','stand', '9s vs A'],
+    ['10','10','6','stand','10s vs 6 — never split'],
+    ['A','A','7','split', 'Aces vs 7 — always split'],
+  ])('%s+%s vs dealer %s → %s (%s)', (r1, r2, dUp, expected) => {
+    expect(adv.getRecommendation(makeHand(r1, r2), c(dUp))).toBe(expected);
+  });
+});
+
+describe('ZappitStrategyAdvisor — double degrades to hit on 3+ card hands', () => {
+  const adv = new ZappitStrategyAdvisor();
+
+  test('hard 9 with 3 cards degrades double to hit', () => {
+    const h = makeHand('4', '3', '2'); // hard 9, 3 cards
+    expect(adv.getRecommendation(h, c('6'))).toBe('hit');
+  });
+
+  test('2-card hard 9 still recommends double', () => {
+    expect(adv.getRecommendation(makeHand('4', '5'), c('6'))).toBe('double');
+  });
+});
+
+describe('ZappitStrategyAdvisor — getActionLabel', () => {
+  const adv = new ZappitStrategyAdvisor();
+
+  test('returns string labels for all outcomes', () => {
+    expect(adv.getActionLabel(makeHand('9', '8'), c('2'))).toBe('Stand');
+    expect(adv.getActionLabel(makeHand('4', '5'), c('6'))).toBe('Double (or Hit)');
+    expect(adv.getActionLabel(makeHand('A', '7'), c('5'))).toBe('Double (or Stand)');
+    expect(adv.getActionLabel(makeHand('8', '8'), c('2'))).toBe('Split');
+    expect(adv.getActionLabel(makeHand('9', '7'), c('7'))).toBe('Hit');
+  });
+});
+
+// ── ZappitStrategyAdvisor — zap preference (canZap) ──────────────────────────
+
+describe('ZappitStrategyAdvisor — zap preference when canZap=true', () => {
+  const adv = new ZappitStrategyAdvisor();
+
+  test.each([
+    ['9','6','2', 'hard 15 vs 2'],
+    ['9','6','A', 'hard 15 vs A'],
+    ['9','7','6', 'hard 16 vs 6 (base would say stand)'],
+    ['9','7','7', 'hard 16 vs 7 (base would say hit)'],
+    ['9','8','A', 'hard 17 vs A'],
+    ['9','8','2', 'hard 17 vs 2 (base would say stand)'],
+    ['K','8','9', 'hard 18 vs 9'],
+    ['K','8','10','hard 18 vs 10'],
+    ['K','8','A', 'hard 18 vs A'],
+    ['8','8','2', 'pair 8s vs 2'],
+    ['8','8','8', 'pair 8s vs 8'],
+    ['8','8','9', 'pair 8s vs 9 (base would say hit)'],
+    ['9','9','9', 'pair 9s vs 9'],
+    ['9','9','10','pair 9s vs 10'],
+    ['9','9','A', 'pair 9s vs A'],
+  ])('%s+%s vs dealer %s → zap (%s)', (r1, r2, dUp) => {
+    expect(adv.getRecommendation(makeHand(r1, r2), c(dUp), true)).toBe('zap');
+  });
+
+  test.each([
+    ['K','8','2', 'hard 18 vs 2 — does not prefer zap even though eligible'],
+    ['K','8','8', 'hard 18 vs 8 — does not prefer zap'],
+    ['8','8','6', 'pair 8s vs 6 — prefers split over zap'],
+    ['8','8','7', 'pair 8s vs 7 — prefers split over zap'],
+    ['9','9','2', 'pair 9s vs 2 — prefers stand over zap'],
+    ['9','9','7', 'pair 9s vs 7 — prefers stand over zap'],
+  ])('%s+%s vs dealer %s NOT zap (%s)', (r1, r2, dUp) => {
+    expect(adv.getRecommendation(makeHand(r1, r2), c(dUp), true)).not.toBe('zap');
+  });
+
+  test('soft totals never prefer zapping, even when eligible and canZap=true', () => {
+    // A+5 = soft 16, in the 15-18 zap-eligible range, but chart gives no soft guidance
+    expect(adv.getRecommendation(makeHand('A', '5'), c('6'), true)).toBe('double');
+  });
+
+  test('a 3-card hand is never offered zap, even at a zappable score', () => {
+    const h = makeHand('9', '4', '3'); // hard 16, 3 cards
+    expect(adv.getRecommendation(h, c('7'), true)).toBe('hit');
+  });
+
+  test('canZap=false never returns zap, even on a preferred cell', () => {
+    expect(adv.getRecommendation(makeHand('9', '7'), c('6'), false)).toBe('stand');
+    expect(adv.getRecommendation(makeHand('9', '6'), c('A'), false)).toBe('hit');
+    expect(adv.getRecommendation(makeHand('8', '8'), c('2'), false)).toBe('split');
+  });
+
+  test('getActionLabel returns "Zap" when canZap=true and the chart prefers it', () => {
+    expect(adv.getActionLabel(makeHand('9', '7'), c('6'), true)).toBe('Zap');
+  });
+
+  test('getActionLabel falls back to the normal label when canZap=false', () => {
+    expect(adv.getActionLabel(makeHand('9', '7'), c('6'), false)).toBe('Stand');
   });
 });
 
