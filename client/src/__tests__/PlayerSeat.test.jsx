@@ -175,6 +175,37 @@ describe('PlayerSeat — Zappit zapped badge', () => {
   });
 });
 
+describe('PlayerSeat — Zombie boxed badge', () => {
+  test('shows Boxed badge when the hand is boxed (bust vs dealer 7-A)', () => {
+    render(<PlayerSeat player={makePlayer({ status: 'bust', hands: [{ boxed: true }] })} isActive={false} isLocal={false} />);
+    expect(screen.getByTestId('boxed-badge')).toHaveTextContent('Boxed');
+  });
+
+  test('does not show Boxed badge when boxed=false', () => {
+    render(<PlayerSeat player={makePlayer({ status: 'bust', hands: [{ boxed: false }] })} isActive={false} isLocal={false} />);
+    expect(screen.queryByTestId('boxed-badge')).not.toBeInTheDocument();
+  });
+
+  test('does not show Boxed badge when hands is absent (other variants)', () => {
+    render(<PlayerSeat player={makePlayer({ status: 'bust' })} isActive={false} isLocal={false} />);
+    expect(screen.queryByTestId('boxed-badge')).not.toBeInTheDocument();
+  });
+
+  test('shows Boxed badge on the correct split hand', () => {
+    const player = {
+      seat: 1, name: 'Alice',
+      cards: [{ suit: 'hearts', rank: '8' }, { suit: 'spades', rank: '8' }],
+      score: 16, status: 'playing', activeHandIndex: 1,
+      hands: [
+        { cards: [{ suit: 'hearts', rank: '8' }, { suit: 'clubs', rank: '10' }], score: 28, bet: 50, status: 'bust', boxed: true },
+        { cards: [{ suit: 'spades', rank: '8' }, { suit: 'diamonds', rank: '5' }], score: 13, bet: 50, status: 'playing', boxed: false },
+      ],
+    };
+    render(<PlayerSeat player={player} isActive={true} isLocal={false} />);
+    expect(screen.getAllByTestId('boxed-badge')).toHaveLength(1);
+  });
+});
+
 describe('PlayerSeat — TurnCountdown', () => {
   test('shows countdown seconds when isActive and turnDeadline provided', () => {
     const deadline = Date.now() + 20000;

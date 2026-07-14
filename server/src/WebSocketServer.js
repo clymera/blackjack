@@ -1182,6 +1182,7 @@ class WebSocketServer {
         const seatOutcomes = table.getOutcomes(seat) || [];
 
         const advisor = table.variant.getAdvisor(table.holeCardTier) || this._advisor;
+        const dealerUpCard = table.dealer.hand.getCards()[0];
         const actionLog = table.getActionLog(seat).map(entry => {
           let recommendation = null;
           if (entry.dealerUpCard) {
@@ -1200,6 +1201,7 @@ class WebSocketServer {
           playerHand: hand.getCards().map(c => ({ suit: c.suit, rank: c.rank })),
           bet: player.bets[i],
           freeBetAmount: player.freeBetAmounts ? (player.freeBetAmounts[i] || 0) : 0,
+          boxed: player.handStatuses[i] === PlayerStatus.BUST && table.variant.isBoxedBust(dealerUpCard),
         }));
 
         let switchAction = null;
@@ -1252,6 +1254,7 @@ class WebSocketServer {
 
   _serializePlayers() {
     const table = this._tm.table;
+    const dealerUpCard = table.dealer.hand.getCards()[0];
     return table.getOccupiedSeats().map(seat => {
       const player = table.getPlayer(seat);
       const hands = player.hands.map((h, i) => ({
@@ -1260,6 +1263,7 @@ class WebSocketServer {
         bet: player.bets[i],
         freeBetAmount: player.freeBetAmounts ? (player.freeBetAmounts[i] || 0) : 0,
         status: player.handStatuses[i],
+        boxed: player.handStatuses[i] === PlayerStatus.BUST && table.variant.isBoxedBust(dealerUpCard),
       }));
       return {
         seat,

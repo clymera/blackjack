@@ -5,4 +5,5 @@ export const VARIANT_LABELS = {
   'free-bet': 'Free Bet',
   'blackjack-switch': 'Blackjack Switch',
   'zappit': 'Zappit',
+  'zombie': 'Zombie',
 };
