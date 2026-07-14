@@ -93,8 +93,13 @@ describe('ZappitVariant.canZap()', () => {
     expect(v.canZap(makeHand('9', '4', '3'))).toBe(false);
   });
 
-  test('soft 16 (A+5) is eligible — score-based, not hard/soft specific', () => {
-    expect(v.canZap(makeHand('A', '5'))).toBe(true);
+  test.each([
+    ['A', '4', 'soft 15'],
+    ['A', '5', 'soft 16'],
+    ['A', '6', 'soft 17'],
+    ['A', '7', 'soft 18'],
+  ])('%s + %s NOT eligible — soft totals never qualify, only hard (%s)', (r1, r2) => {
+    expect(v.canZap(makeHand(r1, r2))).toBe(false);
   });
 });
 
@@ -370,8 +375,9 @@ describe('ZappitStrategyAdvisor — zap preference when canZap=true', () => {
     expect(adv.getRecommendation(makeHand(r1, r2), c(dUp), true)).not.toBe('zap');
   });
 
-  test('soft totals never prefer zapping, even when eligible and canZap=true', () => {
-    // A+5 = soft 16, in the 15-18 zap-eligible range, but chart gives no soft guidance
+  test('soft totals never prefer zapping, even if canZap=true is passed defensively', () => {
+    // A+5 = soft 16. The variant no longer offers zap on soft hands at all, but
+    // the advisor still defends against a stray canZap=true for one.
     expect(adv.getRecommendation(makeHand('A', '5'), c('6'), true)).toBe('double');
   });
 
@@ -447,7 +453,7 @@ describe('Table — zap decision phase', () => {
     expect(table.didZap(seat)).toBe(true);
     expect(player.hands[0].getCards().map(c1 => c1.rank)).toEqual(['K', '2']);
     const log = table.getZapLog(seat);
-    expect(log.oldCards.map(c1 => c1.rank)).toEqual(['9', '7']);
+    expect(log.cards.map(c1 => c1.rank)).toEqual(['9', '7']);
   });
 
   test('cannot zap twice, and cannot zap after declining', () => {
@@ -505,6 +511,57 @@ describe('Table — zap decision phase', () => {
     expect(table.phase).toBe('PLAYING');
     expect(table.activeSeat).toBe(seat1);
     expect(table.canZap(seat1)).toBe(false);
+  });
+});
+
+describe('Table.getZapLog', () => {
+  test('returns null before any zap decision', () => {
+    const shoe = makeShoe([c('9'), c('6'), c('7'), c('9')]);
+    const table = makeTable(shoe);
+    const { seat } = startWithBet(table);
+    expect(table.getZapLog(seat)).toBeNull();
+  });
+
+  test('logs action=zap with the original (pre-zap) hand cards', () => {
+    const shoe = makeShoe([c('9'), c('6'), c('7'), c('9'), c('K'), c('2')]);
+    const table = makeTable(shoe);
+    const { seat } = startWithBet(table);
+    table.playerZap(seat);
+
+    const log = table.getZapLog(seat);
+    expect(log.action).toBe('zap');
+    expect(log.cards.map(c1 => c1.rank)).toEqual(['9', '7']);
+    expect(log.dealerUpCard.rank).toBe('6');
+  });
+
+  test('logs action=decline with the (unchanged) hand cards', () => {
+    const shoe = makeShoe([c('9'), c('6'), c('7'), c('9')]);
+    const table = makeTable(shoe);
+    const { seat } = startWithBet(table);
+    table.playerDeclineZap(seat);
+
+    const log = table.getZapLog(seat);
+    expect(log.action).toBe('decline');
+    expect(log.cards.map(c1 => c1.rank)).toEqual(['9', '7']);
+    expect(log.dealerUpCard.rank).toBe('6');
+  });
+
+  test('remains null for an ineligible hand (auto-decided, no explicit decision logged)', () => {
+    const shoe = makeShoe([c('10'), c('6'), c('9'), c('9')]);
+    const table = makeTable(shoe);
+    const { seat } = startWithBet(table);
+    expect(table.getZapLog(seat)).toBeNull();
+  });
+
+  test('zap log is cleared on newRound', () => {
+    const shoe = makeShoe([c('9'), c('6'), c('7'), c('9')]);
+    const table = makeTable(shoe);
+    const { seat } = startWithBet(table);
+    table.playerDeclineZap(seat);
+    table.playerStand(seat);
+    expect(table.phase).toBe('ROUND_RESULT');
+    table.newRound();
+    expect(table.getZapLog(seat)).toBeNull();
   });
 });
 

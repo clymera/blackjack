@@ -51,7 +51,7 @@ const SWITCH_RULES = [
 ].join('\n');
 
 const ZAPPIT_RULES = [
-  'Zap a hand totaling 15-18 (first two cards) for two fresh cards',
+  'Zap a hard 15-18 (first two cards) for two fresh cards — soft hands don\'t qualify',
   'Zap decision happens before the dealer peeks for blackjack',
   'Blackjack before zapping pays 3:2',
   'Blackjack after zapping is an automatic winner, paid even money (1:1)',

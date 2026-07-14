@@ -28,12 +28,13 @@ export function ActionBar({
     );
   }
 
-  // Active player's zap/decline decision turn (Zappit): Zap and Decline.
+  // Active player's zap/decline decision turn (Zappit): Zap, Decline, and Zap Hint.
   if (isPreZapTurn) {
     return (
       <div style={rowStyle}>
         <button style={btn} onClick={onZap}>Zap</button>
         <button style={btn} onClick={onDeclineZap}>Decline</button>
+        <button style={btn} onClick={onHint}>Zap Hint</button>
       </div>
     );
   }

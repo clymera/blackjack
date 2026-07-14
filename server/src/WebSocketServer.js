@@ -1214,6 +1214,20 @@ class WebSocketServer {
           switchAction = { action: switchLog.action, recommendation: action, reasoning };
         }
 
+        let zapAction = null;
+        const zapLog = table.getZapLog(seat);
+        if (zapLog && zapLog.dealerUpCard) {
+          const h = new Hand();
+          zapLog.cards.forEach(c => h.addCard(new Card(c.suit, c.rank)));
+          const dealerCard = new Card(zapLog.dealerUpCard.suit, zapLog.dealerUpCard.rank);
+          // canZap=true so the recommendation reflects the zap-aware chart entry
+          // for this hand, exactly as it was when the decision was live.
+          const rec = advisor.getRecommendation(h, dealerCard, true);
+          const recommendation = rec === 'zap' ? 'zap' : 'decline';
+          const reasoning = this._buildReasoning(h, dealerCard, advisor, true, table.holeCardTier);
+          zapAction = { action: zapLog.action, recommendation, reasoning };
+        }
+
         return {
           seat,
           name: player.name,
@@ -1222,6 +1236,7 @@ class WebSocketServer {
           playerHand: player.hands[0].getCards().map(c => ({ suit: c.suit, rank: c.rank })),
           actionLog,
           switchAction,
+          zapAction,
           zapped: table.didZap(seat),
           chipBalance: player.chipBalance,
           handResults,

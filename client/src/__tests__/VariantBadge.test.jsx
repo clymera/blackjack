@@ -21,7 +21,7 @@ describe('VariantBadge', () => {
   test('zappit tooltip describes the zap-before-peek and payout rules', () => {
     render(<VariantBadge variant="zappit" />);
     const badge = screen.getByText('Zappit');
-    expect(badge).toHaveAttribute('title', expect.stringContaining('Zap a hand totaling 15-18'));
+    expect(badge).toHaveAttribute('title', expect.stringContaining('Zap a hard 15-18'));
     expect(badge).toHaveAttribute('title', expect.stringContaining('before the dealer peeks'));
     expect(badge).toHaveAttribute('title', expect.stringContaining('Blackjack after zapping is an automatic winner'));
   });

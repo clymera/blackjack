@@ -112,4 +112,45 @@ describe('FeedbackPanel', () => {
     render(<FeedbackPanel actionLog={[]} switchAction={null} />);
     expect(screen.getByText(/no decisions/i)).toBeInTheDocument();
   });
+
+  test('renders zap action row when zapAction provided', () => {
+    const zapAction = { action: 'zap', recommendation: 'zap', reasoning: 'Zap — hard 16 vs dealer 6' };
+    render(<FeedbackPanel actionLog={[]} zapAction={zapAction} />);
+    expect(screen.getAllByTestId('feedback-row')).toHaveLength(1);
+    // Row label "ZAP", plus "You: ZAP" and "Strategy: ZAP"
+    expect(screen.getAllByText(/ZAP/)).toHaveLength(3);
+    expect(screen.getByText(/correct/i)).toBeInTheDocument();
+  });
+
+  test('zap row shows correct when declining matches a non-zap recommendation', () => {
+    const zapAction = { action: 'decline', recommendation: 'decline', reasoning: 'Stand — hard 18 vs dealer 2' };
+    render(<FeedbackPanel actionLog={[]} zapAction={zapAction} />);
+    expect(screen.getByText(/correct/i)).toBeInTheDocument();
+  });
+
+  test('zap row shows wrong when action contradicts recommendation', () => {
+    const zapAction = { action: 'decline', recommendation: 'zap', reasoning: 'Zap — hard 16 vs dealer 6' };
+    render(<FeedbackPanel actionLog={[]} zapAction={zapAction} />);
+    expect(screen.getByText(/wrong/i)).toBeInTheDocument();
+  });
+
+  test('zap row shows reasoning text', () => {
+    const zapAction = { action: 'zap', recommendation: 'zap', reasoning: 'Zap — hard 17 vs dealer A' };
+    render(<FeedbackPanel actionLog={[]} zapAction={zapAction} />);
+    expect(screen.getByText(/Zap — hard 17 vs dealer A/)).toBeInTheDocument();
+  });
+
+  test('zap row is shown before play decisions', () => {
+    const zapAction = { action: 'zap', recommendation: 'zap', reasoning: 'Zap — hard 16 vs dealer 6' };
+    render(<FeedbackPanel actionLog={correctLog} zapAction={zapAction} />);
+    const rows = screen.getAllByTestId('feedback-row');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('ZAP');
+    expect(rows[1]).toHaveTextContent('#1');
+  });
+
+  test('renders nothing special when zapAction has no action', () => {
+    render(<FeedbackPanel actionLog={[]} zapAction={null} />);
+    expect(screen.getByText(/no decisions/i)).toBeInTheDocument();
+  });
 });

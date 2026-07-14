@@ -31,7 +31,7 @@ class Table {
     this._switchLog = {};   // seat → {action, hand0Cards, hand1Cards, dealerUpCard}
     this._zapDecided = {};  // seat → true when player decided zap/decline (Zappit)
     this._zapHappened = {}; // seat → boolean: true if player zapped their hand
-    this._zapLog = {};      // seat → {action, oldCards, dealerUpCard}
+    this._zapLog = {};      // seat → {action, cards, dealerUpCard}
   }
 
   // ── seat management ─────────────────────────────────────────────────────────
@@ -383,7 +383,7 @@ class Table {
     const dealerCards = this._dealer.hand.getCards();
     this._zapLog[seat] = {
       action: 'zap',
-      oldCards: oldCards.map(c => ({ suit: c.suit, rank: c.rank })),
+      cards: oldCards.map(c => ({ suit: c.suit, rank: c.rank })),
       dealerUpCard: dealerCards[0] ? { suit: dealerCards[0].suit, rank: dealerCards[0].rank } : null,
     };
     this._shoe.returnCards(oldCards);
@@ -407,6 +407,14 @@ class Table {
     if (this._zapDecided[seat] === true) throw new Error('Already decided');
     const player = this._seats[seat - 1];
     if (!player) throw new Error('No player at seat');
+
+    const cards = player.hand.getCards();
+    const dealerCards = this._dealer.hand.getCards();
+    this._zapLog[seat] = {
+      action: 'decline',
+      cards: cards.map(c => ({ suit: c.suit, rank: c.rank })),
+      dealerUpCard: dealerCards[0] ? { suit: dealerCards[0].suit, rank: dealerCards[0].rank } : null,
+    };
 
     this._zapHappened[seat] = false;
     this._zapDecided[seat] = true;
