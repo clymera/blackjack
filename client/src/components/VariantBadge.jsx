@@ -4,6 +4,7 @@ const VARIANT_LABELS = {
   'down-under': 'Down Under',
   'free-bet': 'Free Bet',
   'blackjack-switch': 'Blackjack Switch',
+  'zappit': 'Zappit',
 };
 
 const DDM_RULES = [
@@ -49,12 +50,24 @@ const SWITCH_RULES = [
   'Resplit up to 4 hands',
 ].join('\n');
 
+const ZAPPIT_RULES = [
+  'Zap a hand totaling 15-18 (first two cards) for two fresh cards',
+  'Zap decision happens before the dealer peeks for blackjack',
+  'Blackjack before zapping pays 3:2',
+  'Blackjack after zapping is an automatic winner, paid even money (1:1)',
+  'Dealer hits soft 17',
+  'Dealer 22 → all other standing hands push',
+  'Double after split allowed',
+  'Split aces: one card each, no re-splitting',
+].join('\n');
+
 const RULE_SUMMARIES = {
   'standard': 'Standard 6-deck blackjack\nDealer stands on soft 17\nDouble on 9–11\nBlackjack pays 3:2',
   'double-down-madness': DDM_RULES,
   'down-under': DOWN_UNDER_RULES,
   'free-bet': FREE_BET_RULES,
   'blackjack-switch': SWITCH_RULES,
+  'zappit': ZAPPIT_RULES,
 };
 
 export function VariantBadge({ variant }) {

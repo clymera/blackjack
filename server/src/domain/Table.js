@@ -29,6 +29,9 @@ class Table {
     this._switchDecided = {};  // seat → true when player decided switch/keep (Blackjack Switch)
     this._switchHappened = {}; // seat → boolean: true if player switched cards
     this._switchLog = {};   // seat → {action, hand0Cards, hand1Cards, dealerUpCard}
+    this._zapDecided = {};  // seat → true when player decided zap/decline (Zappit)
+    this._zapHappened = {}; // seat → boolean: true if player zapped their hand
+    this._zapLog = {};      // seat → {action, oldCards, dealerUpCard}
   }
 
   // ── seat management ─────────────────────────────────────────────────────────
@@ -94,6 +97,9 @@ class Table {
     this._switchDecided = {};
     this._switchHappened = {};
     this._switchLog = {};
+    this._zapDecided = {};
+    this._zapHappened = {};
+    this._zapLog = {};
 
     const handCount = this._variant.getInitialHandCount();
     for (const seat of this.getOccupiedSeats()) {
@@ -146,7 +152,24 @@ class Table {
     const holeCard = this._dealer.hand.getCards()[1];
     if (holeCard) this._holeCardTier = this._variant.getHoleCardTier(holeCard);
 
-    // Peek for blackjack when the variant requires it (default: Ace or 10-value upcard).
+    // Zappit: players decide zap/decline on every eligible hand before the
+    // dealer peek runs. Reported as PLAYING (same trick as the switch phase)
+    // so the client's existing turn/inactivity handling applies unchanged.
+    if (this._variant.requiresZapPhase()) {
+      this._phase = TablePhase.PLAYING;
+      this._activeSeat = activeSeats[0] ?? null;
+      this._advanceZapDecision();
+      return;
+    }
+
+    this._peekThenEnterPlaying();
+  }
+
+  // Peek for blackjack when the variant requires it (default: Ace or 10-value
+  // upcard), then enter normal play. Called directly from startRound() for
+  // variants without a zap phase, or once every zap decision is made.
+  _peekThenEnterPlaying() {
+    const activeSeats = this.getOccupiedSeats().filter(s => !this._seats[s - 1].sittingOut);
     const dealerUpCard = this._dealer.hand.getCards()[0];
     if (dealerUpCard && this._variant.shouldPeek(dealerUpCard)) {
       if (this._dealer.hand.isBlackjack()) {
@@ -334,6 +357,107 @@ class Table {
     return this._switchLog[seat] ?? null;
   }
 
+  // ── zap phase (Zappit) ───────────────────────────────────────────────────────
+
+  // Returns true if this seat can currently make a zap/decline decision.
+  canZap(seat) {
+    if (this._phase !== TablePhase.PLAYING) return false;
+    if (seat !== this._activeSeat) return false;
+    if (this._zapDecided[seat] === true) return false;
+    const player = this._seats[seat - 1];
+    if (!player || player.sittingOut) return false;
+    return this._variant.canZap(player.hand);
+  }
+
+  // Replace the seat's two dealt cards with two fresh cards from the shoe.
+  playerZap(seat) {
+    if (this._phase !== TablePhase.PLAYING) throw new Error('Not in playing phase');
+    if (seat !== this._activeSeat) throw new Error('Not this player\'s turn');
+    if (!this._variant.requiresZapPhase()) throw new Error('Zap not available in this variant');
+    if (this._zapDecided[seat] === true) throw new Error('Already decided');
+    const player = this._seats[seat - 1];
+    if (!player) throw new Error('No player at seat');
+    if (!this._variant.canZap(player.hand)) throw new Error('Hand not eligible to zap');
+
+    const oldCards = player.hand.getCards();
+    const dealerCards = this._dealer.hand.getCards();
+    this._zapLog[seat] = {
+      action: 'zap',
+      oldCards: oldCards.map(c => ({ suit: c.suit, rank: c.rank })),
+      dealerUpCard: dealerCards[0] ? { suit: dealerCards[0].suit, rank: dealerCards[0].rank } : null,
+    };
+    this._shoe.returnCards(oldCards);
+
+    const newHand = new Hand();
+    newHand.addCard(this._shoe.deal());
+    newHand.addCard(this._shoe.deal());
+    player.hands[0] = newHand;
+    if (newHand.isBlackjack()) player.handStatuses[0] = PlayerStatus.BLACKJACK;
+
+    this._zapHappened[seat] = true;
+    this._zapDecided[seat] = true;
+    this._advanceZapDecision();
+  }
+
+  // Keep the seat's dealt cards as-is (decline the zap).
+  playerDeclineZap(seat) {
+    if (this._phase !== TablePhase.PLAYING) throw new Error('Not in playing phase');
+    if (seat !== this._activeSeat) throw new Error('Not this player\'s turn');
+    if (!this._variant.requiresZapPhase()) throw new Error('Zap not available in this variant');
+    if (this._zapDecided[seat] === true) throw new Error('Already decided');
+    const player = this._seats[seat - 1];
+    if (!player) throw new Error('No player at seat');
+
+    this._zapHappened[seat] = false;
+    this._zapDecided[seat] = true;
+    this._advanceZapDecision();
+  }
+
+  getZapDecisions() {
+    return { ...this._zapDecided };
+  }
+
+  // Returns true if this seat's zap decision resulted in a redraw.
+  didZap(seat) {
+    return this._zapHappened[seat] === true;
+  }
+
+  getZapLog(seat) {
+    return this._zapLog[seat] ?? null;
+  }
+
+  // Advances through occupied, active (non-sitting-out) seats, stopping on the
+  // next one that still needs a zap/decline decision. Auto-decides (no zap)
+  // for any seat whose hand isn't eligible. Once every seat has decided,
+  // proceeds to the dealer peek and normal play.
+  _advanceZapDecision() {
+    while (this._activeSeat !== null) {
+      const seat = this._activeSeat;
+      const player = this._seats[seat - 1];
+      if (!player || player.sittingOut || this._zapDecided[seat] === true) {
+        this._moveZapSeatPointer();
+        continue;
+      }
+      if (!this._variant.canZap(player.hand)) {
+        this._zapDecided[seat] = true;
+        this._zapHappened[seat] = false;
+        this._moveZapSeatPointer();
+        continue;
+      }
+      return; // this seat must decide
+    }
+    this._peekThenEnterPlaying();
+  }
+
+  // Moves _activeSeat to the next occupied, non-sitting-out seat (or null).
+  // Pure pointer advance — callers loop via _advanceZapDecision().
+  _moveZapSeatPointer() {
+    const occupied = this.getOccupiedSeats().filter(s => !this._seats[s - 1].sittingOut);
+    const idx = occupied.indexOf(this._activeSeat);
+    const next = occupied[idx + 1];
+    this._activeSeat = next !== undefined ? next : null;
+  }
+
   newRound() {
     if (this._phase !== TablePhase.ROUND_RESULT) throw new Error('Round not finished');
     this._phase = TablePhase.WAITING;
@@ -344,6 +468,9 @@ class Table {
     this._switchDecided = {};
     this._switchHappened = {};
     this._switchLog = {};
+    this._zapDecided = {};
+    this._zapHappened = {};
+    this._zapLog = {};
     for (const seat of this.getOccupiedSeats()) {
       this._seats[seat - 1].sittingOut = false;
     }
@@ -360,6 +487,9 @@ class Table {
     this._switchDecided = {};
     this._switchHappened = {};
     this._switchLog = {};
+    this._zapDecided = {};
+    this._zapHappened = {};
+    this._zapLog = {};
     this._shoe.shuffle();
   }
 
@@ -475,6 +605,9 @@ class Table {
     if (this._variant.requiresSwitchPhase() && this._switchDecided[seat] !== true) {
       throw new Error('Must decide to switch or keep cards first');
     }
+    if (this._variant.requiresZapPhase() && this._zapDecided[seat] !== true) {
+      throw new Error('Must decide to zap or decline first');
+    }
   }
 
   _enterPlaying(activeSeats) {
@@ -583,6 +716,7 @@ class Table {
       const player = this._seats[seat - 1];
       if (player.sittingOut) continue;
       const switchHappened = this._switchHappened[seat] ?? false;
+      const zapHappened = this._zapHappened[seat] ?? false;
 
       this._outcomes[seat] = player.hands.map((hand, i) =>
         this._variant.computeOutcome({
@@ -592,6 +726,7 @@ class Table {
           dealerBJ,
           dealerBust,
           switchHappened,
+          zapHappened,
         })
       );
     }

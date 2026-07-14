@@ -9,7 +9,7 @@ export function GameApp() {
   const {
     screen, connected, gameState, roundResult, reshuffled, hint, localSeat, preRoundBalance,
     joinError, join, buyChips, placeBet, sitOut, hit, stand, doubleDown, split,
-    requestHint, switchCards, keepCards, requestSwitchHint, newRound, leaveTable,
+    requestHint, switchCards, keepCards, requestSwitchHint, zap, declineZap, newRound, leaveTable,
     tableInfo, tableInfoError, fetchTableInfo, chatMessages, sendChat, disconnectedSeats, goBack,
   } = useGameState();
 
@@ -54,6 +54,8 @@ export function GameApp() {
       onSwitch={switchCards}
       onKeep={keepCards}
       onSwitchHint={requestSwitchHint}
+      onZap={zap}
+      onDeclineZap={declineZap}
       onNewRound={newRound}
       onLeave={leaveTable}
       onBack={goBack}

@@ -62,6 +62,16 @@ class IGameVariant {
   // second card (e.g. split aces in Down Under Blackjack). Default: never.
   autoStandAfterSplitCard(_hand) { return false; }
 
+  // Return true if this variant offers a pre-peek zap/redraw decision (Zappit).
+  // When true, every active seat must zap or decline before the dealer peek
+  // check runs. Default: no zap phase.
+  requiresZapPhase() { return false; }
+
+  // Return true if the given hand is eligible to zap: must be exactly the
+  // original two dealt cards, with a score in the variant's zappable range.
+  // Default: never eligible.
+  canZap(_hand) { return false; }
+
   // Return true if a BJ hand should be auto-marked and skipped without player action
   // when it becomes the active hand mid-play. Default: false (player may choose to stand on 21).
   // Blackjack Switch uses this so switched-to-BJ hands are automatically advanced past.

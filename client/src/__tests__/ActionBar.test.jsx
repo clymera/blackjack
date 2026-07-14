@@ -92,6 +92,36 @@ describe('ActionBar — double down & split', () => {
   });
 });
 
+describe('ActionBar — Zappit zap/decline decision', () => {
+  test('shows Zap and Decline buttons, hides Hit/Stand, when isPreZapTurn=true', () => {
+    render(<ActionBar isPlayerTurn={true} isPreZapTurn={true} onZap={() => {}} onDeclineZap={() => {}} onHit={() => {}} onStand={() => {}} onHint={() => {}} />);
+    expect(screen.getByRole('button', { name: /^zap$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /decline/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /hit/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /stand/i })).not.toBeInTheDocument();
+  });
+
+  test('calls onZap when Zap button clicked', () => {
+    const onZap = jest.fn();
+    render(<ActionBar isPlayerTurn={true} isPreZapTurn={true} onZap={onZap} onDeclineZap={() => {}} onHit={() => {}} onStand={() => {}} onHint={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: /^zap$/i }));
+    expect(onZap).toHaveBeenCalledTimes(1);
+  });
+
+  test('calls onDeclineZap when Decline button clicked', () => {
+    const onDeclineZap = jest.fn();
+    render(<ActionBar isPlayerTurn={true} isPreZapTurn={true} onZap={() => {}} onDeclineZap={onDeclineZap} onHit={() => {}} onStand={() => {}} onHint={() => {}} />);
+    fireEvent.click(screen.getByRole('button', { name: /decline/i }));
+    expect(onDeclineZap).toHaveBeenCalledTimes(1);
+  });
+
+  test('normal Hit/Stand row shown when isPreZapTurn=false', () => {
+    render(<ActionBar isPlayerTurn={true} isPreZapTurn={false} onHit={() => {}} onStand={() => {}} onHint={() => {}} />);
+    expect(screen.getByRole('button', { name: /hit/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^zap$/i })).not.toBeInTheDocument();
+  });
+});
+
 describe('ActionBar — new round', () => {
   test('shows Play Again button when showNewRound=true', () => {
     render(<ActionBar isPlayerTurn={false} onNewRound={() => {}} showNewRound={true} />);

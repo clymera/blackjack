@@ -158,6 +158,23 @@ describe('PlayerSeat — IdleHoldCountdown', () => {
   });
 });
 
+describe('PlayerSeat — Zappit zapped badge', () => {
+  test('shows zapped badge when player.zapped=true', () => {
+    render(<PlayerSeat player={makePlayer({ zapped: true })} isActive={false} isLocal={false} />);
+    expect(screen.getByText('zapped')).toBeInTheDocument();
+  });
+
+  test('does not show zapped badge when player.zapped=false', () => {
+    render(<PlayerSeat player={makePlayer({ zapped: false })} isActive={false} isLocal={false} />);
+    expect(screen.queryByText('zapped')).not.toBeInTheDocument();
+  });
+
+  test('does not show zapped badge when player.zapped is absent (other variants)', () => {
+    render(<PlayerSeat player={makePlayer()} isActive={false} isLocal={false} />);
+    expect(screen.queryByText('zapped')).not.toBeInTheDocument();
+  });
+});
+
 describe('PlayerSeat — TurnCountdown', () => {
   test('shows countdown seconds when isActive and turnDeadline provided', () => {
     const deadline = Date.now() + 20000;
