@@ -142,10 +142,16 @@ class ZappitStrategyAdvisor extends IStrategyAdvisor {
   }
 
   // Returns a human-readable label that exposes the D vs DS fallback distinction
-  // and the zap preference when a zap decision is currently live.
+  // and the zap preference when a zap decision is currently live. When a zap
+  // decision is live but not preferred, the label spells out "Decline Zap,
+  // then <action>" rather than just "<action>" — the player can't actually
+  // hit/stand/double/split yet, they have to decline the zap first, and
+  // showing just the follow-up action reads as though that step doesn't exist.
   getActionLabel(playerHand, dealerUpCard, canZap = false) {
-    if (canZap && this._prefersZap(playerHand, dealerUpCard)) return 'Zap';
-    return RAW_LABELS[this._rawLookup(playerHand, dealerUpCard)] ?? 'Hit';
+    const rawLabel = RAW_LABELS[this._rawLookup(playerHand, dealerUpCard)] ?? 'Hit';
+    if (!canZap) return rawLabel;
+    if (this._prefersZap(playerHand, dealerUpCard)) return 'Zap';
+    return `Decline Zap, then ${rawLabel}`;
   }
 }
 

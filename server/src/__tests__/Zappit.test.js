@@ -399,6 +399,16 @@ describe('ZappitStrategyAdvisor — zap preference when canZap=true', () => {
   test('getActionLabel falls back to the normal label when canZap=false', () => {
     expect(adv.getActionLabel(makeHand('9', '7'), c('6'), false)).toBe('Stand');
   });
+
+  test.each([
+    ['K', '8', '2', 'Decline Zap, then Stand', 'hard 18 vs 2 (chart prefers standing)'],
+    ['K', '8', '8', 'Decline Zap, then Stand', 'hard 18 vs 8 (chart prefers standing)'],
+    ['8', '8', '6', 'Decline Zap, then Split', 'pair 8s vs 6 (chart prefers split over zap)'],
+    ['8', '8', '7', 'Decline Zap, then Split', 'pair 8s vs 7 (chart prefers split over zap)'],
+    ['9', '9', '2', 'Decline Zap, then Stand', 'pair 9s vs 2 (chart prefers stand over zap)'],
+  ])('%s+%s vs dealer %s, canZap=true, not preferred → "%s" (%s)', (r1, r2, dUp, expected) => {
+    expect(adv.getActionLabel(makeHand(r1, r2), c(dUp), true)).toBe(expected);
+  });
 });
 
 // ── Table: zap decision phase ────────────────────────────────────────────────
