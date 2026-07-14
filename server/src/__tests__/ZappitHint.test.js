@@ -80,8 +80,9 @@ describe('Zappit hint — live zap decision', () => {
 
     expect(msg.event).toBe('HINT_RESPONSE');
     expect(msg.payload.action).toBe('stand');
-    expect(msg.payload.reasoning).toContain('Stand');
-    expect(msg.payload.reasoning).not.toContain('Zap');
+    // Spells out the decline step — the player can't just "Stand" yet, they
+    // have to decline the zap first.
+    expect(msg.payload.reasoning).toContain('Decline Zap, then Stand');
 
     client.close();
     await stopServer(httpServer);
