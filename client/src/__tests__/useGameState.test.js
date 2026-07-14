@@ -449,12 +449,40 @@ describe('useGameState — misc events', () => {
     expect(result.current.chatMessages[0].message).toBe('msg2');
   });
 
-  test('ERROR sets joinError', async () => {
+  test('ERROR sets joinError while on the lobby screen', async () => {
     const { result } = renderHook(() => useGameState());
     await flush();
 
     push('ERROR', { message: 'Table is full' });
     expect(result.current.joinError).toBe('Table is full');
+  });
+
+  test('ERROR received while in-game does not set joinError', async () => {
+    const { result } = renderHook(() => useGameState());
+    await flush();
+
+    push('JOINED', { seat: 1, chatHistory: [] });
+    expect(result.current.screen).toBe('game');
+
+    // A mistimed in-game action (e.g. a stray click) can trigger a generic
+    // server ERROR unrelated to joining — it must not populate joinError,
+    // which only the lobby's join form renders.
+    push('ERROR', { message: 'Not your turn.' });
+    expect(result.current.joinError).toBeNull();
+  });
+
+  test('an in-game ERROR does not leak into the lobby as a stale message after leaving', async () => {
+    const { result } = renderHook(() => useGameState());
+    await flush();
+
+    push('JOINED', { seat: 1, chatHistory: [] });
+    push('ERROR', { message: 'Not your turn.' });
+
+    push('LEFT', {});
+    await flush(); // drain fetchTableInfo triggered by LEFT
+
+    expect(result.current.screen).toBe('lobby');
+    expect(result.current.joinError).toBeNull();
   });
 });
 

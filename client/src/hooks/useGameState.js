@@ -95,7 +95,14 @@ export function useGameState() {
         break;
 
       case 'ERROR':
-        setJoinError(msg.payload.message);
+        // ERROR fires for any rejected action, not just JOIN — e.g. a mistimed
+        // in-game click can send "Not your turn." while screen is 'game'.
+        // joinError is only ever rendered by the lobby's join form, so only
+        // capture it here when we're actually looking at that screen;
+        // otherwise a stale in-game error would sit in state and reappear as
+        // a confusing, unrelated message the next time the player lands back
+        // in the lobby (e.g. after leaving the table).
+        if (screenRef.current === 'lobby') setJoinError(msg.payload.message);
         break;
 
       case 'GAME_STATE': {
