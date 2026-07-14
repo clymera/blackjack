@@ -93,8 +93,13 @@ describe('ZappitVariant.canZap()', () => {
     expect(v.canZap(makeHand('9', '4', '3'))).toBe(false);
   });
 
-  test('soft 16 (A+5) is eligible — score-based, not hard/soft specific', () => {
-    expect(v.canZap(makeHand('A', '5'))).toBe(true);
+  test.each([
+    ['A', '4', 'soft 15'],
+    ['A', '5', 'soft 16'],
+    ['A', '6', 'soft 17'],
+    ['A', '7', 'soft 18'],
+  ])('%s + %s NOT eligible — soft totals never qualify, only hard (%s)', (r1, r2) => {
+    expect(v.canZap(makeHand(r1, r2))).toBe(false);
   });
 });
 
@@ -370,8 +375,9 @@ describe('ZappitStrategyAdvisor — zap preference when canZap=true', () => {
     expect(adv.getRecommendation(makeHand(r1, r2), c(dUp), true)).not.toBe('zap');
   });
 
-  test('soft totals never prefer zapping, even when eligible and canZap=true', () => {
-    // A+5 = soft 16, in the 15-18 zap-eligible range, but chart gives no soft guidance
+  test('soft totals never prefer zapping, even if canZap=true is passed defensively', () => {
+    // A+5 = soft 16. The variant no longer offers zap on soft hands at all, but
+    // the advisor still defends against a stray canZap=true for one.
     expect(adv.getRecommendation(makeHand('A', '5'), c('6'), true)).toBe('double');
   });
 

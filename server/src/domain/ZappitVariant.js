@@ -5,9 +5,10 @@ const { ZappitStrategyAdvisor } = require('./ZappitStrategyAdvisor');
 const _ADVISOR = new ZappitStrategyAdvisor();
 
 // Zappit rules:
-//   - On the first two dealt cards, a hand totaling 15-18 may be "zapped":
-//     both cards are replaced with two fresh cards from the shoe. Zapping
-//     happens before the dealer peeks for blackjack.
+//   - On the first two dealt cards, a HARD hand totaling 15-18 may be
+//     "zapped": both cards are replaced with two fresh cards from the shoe.
+//     Zapping happens before the dealer peeks for blackjack. Soft 15-18
+//     (e.g. A+4 through A+7) is not eligible — only hard totals qualify.
 //   - Blackjack before zapping pays 3:2 (standard natural-blackjack rules —
 //     pushes only against a dealer blackjack).
 //   - Blackjack after zapping is an immediate winner, paid even money (1:1),
@@ -19,7 +20,7 @@ const _ADVISOR = new ZappitStrategyAdvisor();
 //   - Split aces receive one card each and cannot be re-split.
 class ZappitVariant extends IGameVariant {
   get name() { return 'zappit'; }
-  get description() { return 'Zappit — zap a 15-18 for two fresh cards before the dealer peeks; dealer 22 pushes.'; }
+  get description() { return 'Zappit — zap a hard 15-18 for two fresh cards before the dealer peeks; dealer 22 pushes.'; }
 
   // Dealer hits soft 17 (same as base default — explicit for clarity).
   modifyRuleSet(baseRuleSet) { return baseRuleSet; }
@@ -27,10 +28,13 @@ class ZappitVariant extends IGameVariant {
   // Offers the pre-peek zap decision.
   requiresZapPhase() { return true; }
 
-  // Eligible to zap: exactly the original two dealt cards, total 15-18.
+  // Eligible to zap: exactly the original two dealt cards, hard total 15-18.
+  // Soft hands (e.g. A+4-A+7) are never eligible, even though their score
+  // falls in the same 15-18 range.
   canZap(hand) {
     const cards = hand.getCards();
     if (cards.length !== 2) return false;
+    if (hand.isSoft()) return false;
     const score = hand.getScore();
     return score >= 15 && score <= 18;
   }
