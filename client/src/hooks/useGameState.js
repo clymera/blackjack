@@ -230,6 +230,8 @@ export function useGameState() {
     switchCards: () => { setHint(null); sendMessage('SWITCH_CARDS'); },
     keepCards: () => { setHint(null); sendMessage('KEEP_CARDS'); },
     requestSwitchHint: () => sendMessage('SWITCH_HINT_REQUEST'),
+    zap: () => { setHint(null); sendMessage('ZAP'); },
+    declineZap: () => { setHint(null); sendMessage('DECLINE_ZAP'); },
     newRound: () => { setRoundResult(null); setHint(null); sendMessage('NEW_ROUND'); },
     leaveTable: () => sendMessage('LEAVE'),
     sendChat: (message) => sendMessage('CHAT', { message }),

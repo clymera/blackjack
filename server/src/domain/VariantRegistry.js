@@ -3,6 +3,7 @@ const { DoubleDownMadnessVariant } = require('./DoubleDownMadnessVariant');
 const { DownUnderVariant } = require('./DownUnderVariant');
 const { FreeBetVariant } = require('./FreeBetVariant');
 const { BlackjackSwitchVariant } = require('./BlackjackSwitchVariant');
+const { ZappitVariant } = require('./ZappitVariant');
 
 class VariantRegistry {
   constructor() {
@@ -12,6 +13,7 @@ class VariantRegistry {
       ['down-under',          new DownUnderVariant()],
       ['free-bet',            new FreeBetVariant()],
       ['blackjack-switch',    new BlackjackSwitchVariant()],
+      ['zappit',              new ZappitVariant()],
     ]);
   }
 

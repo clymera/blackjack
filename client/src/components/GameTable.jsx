@@ -119,7 +119,7 @@ export function ResultBanner({ myResult, dealerScore, playerName, preRoundBalanc
 
 // ── Main GameTable ────────────────────────────────────────────────────────────
 
-export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat, preRoundBalance, showCardCount, chatMessages, disconnectedSeats, onSendChat, onBuyChips, onPlaceBet, onSitOut, onHit, onStand, onDoubleDown, onSplit, onHint, onSwitch, onKeep, onSwitchHint, onNewRound, onLeave, onBack }) {
+export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat, preRoundBalance, showCardCount, chatMessages, disconnectedSeats, onSendChat, onBuyChips, onPlaceBet, onSitOut, onHit, onStand, onDoubleDown, onSplit, onHint, onSwitch, onKeep, onSwitchHint, onZap, onDeclineZap, onNewRound, onLeave, onBack }) {
   const isMobile = useIsMobile();
 
   if (!gameState || gameState.phase === 'WAITING') {
@@ -131,7 +131,7 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
     );
   }
 
-  const { players, dealer, phase, shoeInfo, activeSeat, canDoubleDown, canAffordDouble, isFreeDouble, canSplit, canAffordSplit, isFreeSplit, switchDecisions, variant, turnDeadline } = gameState;
+  const { players, dealer, phase, shoeInfo, activeSeat, canDoubleDown, canAffordDouble, isFreeDouble, canSplit, canAffordSplit, isFreeSplit, switchDecisions, zapDecisions, variant, turnDeadline } = gameState;
 
   const isBetting       = phase === 'BETTING';
   const isRoundOver     = phase === 'ROUND_RESULT';
@@ -139,7 +139,10 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
   const isSwitchVariant = variant === 'blackjack-switch';
   const myDecided       = isSwitchVariant && switchDecisions?.[localSeat] === true;
   const isPreSwitchTurn = isPlayerTurn && isSwitchVariant && !myDecided;
-  const isPlayTurn      = isPlayerTurn && (!isSwitchVariant || myDecided);
+  const isZapVariant    = variant === 'zappit';
+  const myZapDecided    = isZapVariant && zapDecisions?.[localSeat] === true;
+  const isPreZapTurn    = isPlayerTurn && isZapVariant && !myZapDecided;
+  const isPlayTurn      = isPlayerTurn && (!isSwitchVariant || myDecided) && (!isZapVariant || myZapDecided);
   // Any player who hasn't yet decided switch/keep can view the switch hint.
   const canViewSwitchHint = phase === 'PLAYING' && isSwitchVariant && !myDecided;
   const myResult = roundResult?.outcomes?.find(o => o.seat === localSeat)
@@ -296,6 +299,7 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
               isFreeSplit={isPlayTurn && (isFreeSplit ?? false)}
               isPreSwitchTurn={isPreSwitchTurn}
               canViewSwitchHint={canViewSwitchHint}
+              isPreZapTurn={isPreZapTurn}
               onHit={onHit}
               onStand={onStand}
               onDoubleDown={onDoubleDown}
@@ -304,6 +308,8 @@ export function GameTable({ gameState, roundResult, reshuffled, hint, localSeat,
               onSwitch={onSwitch}
               onKeep={onKeep}
               onSwitchHint={onSwitchHint}
+              onZap={onZap}
+              onDeclineZap={onDeclineZap}
               onNewRound={onNewRound}
               showNewRound={isRoundOver}
               isMobile={isMobile}

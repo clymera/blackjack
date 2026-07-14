@@ -140,6 +140,11 @@ export function PlayerSeat({ player, isActive, isLocal, turnDeadline, isDisconne
             {STATUS_BADGES[player.status].label}
           </span>
         )}
+        {player.zapped && (
+          <span style={{ fontSize: '0.65rem', padding: '0.1rem 0.35rem', background: '#4a1a6c', borderRadius: '4px', color: '#d9a7ff' }}>
+            zapped
+          </span>
+        )}
         {isDisconnected && (
           <span style={{ fontSize: '0.65rem', padding: '0.1rem 0.35rem', background: '#555', borderRadius: '4px', color: '#ccc' }}>
             disconnected

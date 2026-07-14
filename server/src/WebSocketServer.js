@@ -137,6 +137,8 @@ class WebSocketServer {
       case 'SWITCH_CARDS':        return this._handleSwitchCards(socket);
       case 'KEEP_CARDS':          return this._handleKeepCards(socket);
       case 'SWITCH_HINT_REQUEST': return this._handleSwitchHintRequest(socket);
+      case 'ZAP':                 return this._handleZap(socket);
+      case 'DECLINE_ZAP':         return this._handleDeclineZap(socket);
       case 'CHAT':                return this._handleChat(socket, payload);
       case 'LEAVE':               return this._handleLeave(socket);
       default:
@@ -627,6 +629,42 @@ class WebSocketServer {
     this._afterPlayingAction();
   }
 
+  _handleZap(socket) {
+    const seat = this._tm.getSeat(socket);
+    if (seat === null) return this._tm.sendError(socket, 'Not in a game. Send JOIN first.');
+    const table = this._tm.table;
+    if (table.phase !== TablePhase.PLAYING) {
+      return this._tm.sendError(socket, 'ZAP is only valid during the playing phase.');
+    }
+    if (!table.canZap(seat)) {
+      if (table.getZapDecisions()[seat] === true) {
+        return this._tm.sendError(socket, 'Already decided for this round.');
+      }
+      return this._tm.sendError(socket, 'Not your turn.');
+    }
+    this._clearTurnTimer();
+    table.playerZap(seat);
+    this._afterPlayingAction();
+  }
+
+  _handleDeclineZap(socket) {
+    const seat = this._tm.getSeat(socket);
+    if (seat === null) return this._tm.sendError(socket, 'Not in a game. Send JOIN first.');
+    const table = this._tm.table;
+    if (table.phase !== TablePhase.PLAYING) {
+      return this._tm.sendError(socket, 'DECLINE_ZAP is only valid during the playing phase.');
+    }
+    if (!table.canZap(seat)) {
+      if (table.getZapDecisions()[seat] === true) {
+        return this._tm.sendError(socket, 'Already decided for this round.');
+      }
+      return this._tm.sendError(socket, 'Not your turn.');
+    }
+    this._clearTurnTimer();
+    table.playerDeclineZap(seat);
+    this._afterPlayingAction();
+  }
+
   _handleSwitchHintRequest(socket) {
     const seat = this._tm.getSeat(socket);
     if (seat === null) return this._tm.sendError(socket, 'Not in a game. Send JOIN first.');
@@ -1036,6 +1074,10 @@ class WebSocketServer {
     if (table.variant.requiresSwitchPhase() && table.canSwitch(seat)) {
       table.playerKeepCards(seat);
     }
+    // For Zappit: auto-decline the zap if still pending
+    if (table.variant.requiresZapPhase() && table.canZap(seat)) {
+      table.playerDeclineZap(seat);
+    }
     // Auto-stand through all hands for this seat
     while (table.phase === TablePhase.PLAYING && table.activeSeat === seat) {
       table.playerStand(seat);
@@ -1107,6 +1149,8 @@ class WebSocketServer {
       isFreeSplit: table.isFreeSplit(table.activeSeat),
       switchDecisions: table.phase === TablePhase.PLAYING && table.variant.requiresSwitchPhase()
         ? table.getSwitchDecisions() : null,
+      zapDecisions: table.phase === TablePhase.PLAYING && table.variant.requiresZapPhase()
+        ? table.getZapDecisions() : null,
       variant: table.variant.name,
       availableVariants: registry.list(),
       players: this._serializePlayers(),
@@ -1174,6 +1218,7 @@ class WebSocketServer {
           playerHand: player.hands[0].getCards().map(c => ({ suit: c.suit, rank: c.rank })),
           actionLog,
           switchAction,
+          zapped: table.didZap(seat),
           chipBalance: player.chipBalance,
           handResults,
         };
@@ -1210,6 +1255,7 @@ class WebSocketServer {
         isInactive: player.isInactive,
         idleHoldDeadline: this._idleHoldDeadlines.get(seat) ?? null,
         activeHandIndex: player._activeHandIdx,
+        zapped: table.didZap(seat),
         hands,
       };
     });

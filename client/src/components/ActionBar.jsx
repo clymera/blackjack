@@ -5,8 +5,10 @@ export function ActionBar({
   isPlayerTurn, canDoubleDown, canAffordDouble, isFreeDouble,
   canSplit, canAffordSplit, isFreeSplit,
   isPreSwitchTurn, canViewSwitchHint,
+  isPreZapTurn,
   onHit, onStand, onDoubleDown, onSplit, onHint,
   onSwitch, onKeep, onSwitchHint,
+  onZap, onDeclineZap,
   onNewRound, showNewRound,
   isMobile,
 }) {
@@ -22,6 +24,16 @@ export function ActionBar({
     return (
       <div style={rowStyle}>
         <button style={btn} onClick={onNewRound}>Play Again</button>
+      </div>
+    );
+  }
+
+  // Active player's zap/decline decision turn (Zappit): Zap and Decline.
+  if (isPreZapTurn) {
+    return (
+      <div style={rowStyle}>
+        <button style={btn} onClick={onZap}>Zap</button>
+        <button style={btn} onClick={onDeclineZap}>Decline</button>
       </div>
     );
   }
