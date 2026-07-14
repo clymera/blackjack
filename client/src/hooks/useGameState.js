@@ -1,8 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useWebSocket } from './useWebSocket';
+import { WS_URL, API_URL } from '../config';
 
-const WS_URL = import.meta.env.VITE_WS_URL || 'ws://localhost:8080';
-const API_URL = WS_URL.replace('wss://', 'https://').replace('ws://', 'http://');
 const TOKEN_KEY = 'bj_session_token';
 
 export function useGameState() {
@@ -96,7 +95,14 @@ export function useGameState() {
         break;
 
       case 'ERROR':
-        setJoinError(msg.payload.message);
+        // ERROR fires for any rejected action, not just JOIN — e.g. a mistimed
+        // in-game click can send "Not your turn." while screen is 'game'.
+        // joinError is only ever rendered by the lobby's join form, so only
+        // capture it here when we're actually looking at that screen;
+        // otherwise a stale in-game error would sit in state and reappear as
+        // a confusing, unrelated message the next time the player lands back
+        // in the lobby (e.g. after leaving the table).
+        if (screenRef.current === 'lobby') setJoinError(msg.payload.message);
         break;
 
       case 'GAME_STATE': {
@@ -231,6 +237,8 @@ export function useGameState() {
     switchCards: () => { setHint(null); sendMessage('SWITCH_CARDS'); },
     keepCards: () => { setHint(null); sendMessage('KEEP_CARDS'); },
     requestSwitchHint: () => sendMessage('SWITCH_HINT_REQUEST'),
+    zap: () => { setHint(null); sendMessage('ZAP'); },
+    declineZap: () => { setHint(null); sendMessage('DECLINE_ZAP'); },
     newRound: () => { setRoundResult(null); setHint(null); sendMessage('NEW_ROUND'); },
     leaveTable: () => sendMessage('LEAVE'),
     sendChat: (message) => sendMessage('CHAT', { message }),

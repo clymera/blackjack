@@ -1,5 +1,4 @@
 const http = require('http');
-const ws = require('ws');
 const { GameRuleSet } = require('../domain/GameRuleSet');
 const { Shoe } = require('../domain/Shoe');
 const { Table } = require('../domain/Table');
@@ -7,6 +6,7 @@ const { Player } = require('../domain/Player');
 const { TableManager } = require('../TableManager');
 const { WebSocketServer } = require('../WebSocketServer');
 const { registry } = require('../domain/VariantRegistry');
+const { openClient, action, closeClient, nextMsg, collectMsgs } = require('./wsTestHelpers');
 
 jest.setTimeout(5000);
 
@@ -63,46 +63,6 @@ function get(port, path) {
   });
 }
 
-function openClient(port) {
-  return new Promise((resolve, reject) => {
-    const client = new ws(`ws://localhost:${port}`);
-    client.once('open', () => resolve(client));
-    client.once('error', reject);
-  });
-}
-
-function nextMsg(client) {
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('Timed out waiting for message')), 3000);
-    client.once('message', (data) => { clearTimeout(t); resolve(JSON.parse(data)); });
-  });
-}
-
-// Collects `count` messages safely — sets up next listener before awaiting.
-function collectMsgs(client, count) {
-  const msgs = [];
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error('timeout collecting messages')), 3000);
-    function onMsg(data) {
-      msgs.push(JSON.parse(data));
-      if (msgs.length === count) { clearTimeout(t); resolve(msgs); }
-      else client.once('message', onMsg);
-    }
-    client.once('message', onMsg);
-  });
-}
-
-function action(client, event, payload = {}) {
-  client.send(JSON.stringify({ type: 'ACTION', event, payload }));
-}
-
-function closeClient(client) {
-  return new Promise((resolve) => {
-    if (client.readyState === ws.WebSocket.CLOSED) return resolve();
-    client.once('close', resolve);
-    client.close();
-  });
-}
 
 // ── Table.setVariant unit tests ──────────────────────────────────────────────
 

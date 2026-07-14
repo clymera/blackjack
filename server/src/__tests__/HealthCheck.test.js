@@ -1,9 +1,18 @@
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const http = require('http');
 const { GameRuleSet } = require('../domain/GameRuleSet');
 const { Shoe } = require('../domain/Shoe');
 const { Table } = require('../domain/Table');
 const { TableManager } = require('../TableManager');
 const { WebSocketServer } = require('../WebSocketServer');
+const { MetricsStore } = require('../metrics/MetricsStore');
+const { MetricsCollector } = require('../metrics/MetricsCollector');
+
+function tempDbPath() {
+  return path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'health-check-')), 'metrics.db');
+}
 
 function startServer() {
   return new Promise((resolve) => {
@@ -11,11 +20,14 @@ function startServer() {
     const shoe = new Shoe(ruleSet.numDecks, ruleSet.reshuffleThreshold);
     const table = new Table({ shoe, ruleSet });
     const tableManager = new TableManager(table);
+    const metricsStore = new MetricsStore(tempDbPath()).initialize();
+    const metricsCollector = new MetricsCollector(metricsStore);
     let wsServer;
 
     const httpServer = http.createServer((req, res) => {
       if (req.method === 'GET' && req.url === '/health') {
         try {
+          const { activity } = metricsCollector.getFullMetrics();
           res.writeHead(200, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({
             status:      'ok',
@@ -26,6 +38,11 @@ function startServer() {
             shoe: {
               totalCards:     shoe.totalCards(),
               cardsRemaining: shoe.cardsRemaining(),
+            },
+            metrics: {
+              totalRoundsAllTime:   activity.totalRoundsAllTime,
+              totalRoundsToday:     activity.totalRoundsToday,
+              currentActivePlayers: activity.currentActivePlayers,
             },
           }));
         } catch (err) {
@@ -38,8 +55,8 @@ function startServer() {
       }
     });
 
-    wsServer = new WebSocketServer({ httpServer, tableManager });
-    httpServer.listen(0, () => resolve({ httpServer, port: httpServer.address().port }));
+    wsServer = new WebSocketServer({ httpServer, tableManager, metricsCollector });
+    httpServer.listen(0, () => resolve({ httpServer, port: httpServer.address().port, metricsStore }));
   });
 }
 
@@ -54,13 +71,13 @@ function get(port, path) {
 }
 
 describe('HTTP health check endpoint', () => {
-  let httpServer, port;
+  let httpServer, port, metricsStore;
 
   beforeAll(async () => {
-    ({ httpServer, port } = await startServer());
+    ({ httpServer, port, metricsStore } = await startServer());
   });
 
-  afterAll((done) => { httpServer.close(done); });
+  afterAll((done) => { metricsStore.close(); httpServer.close(done); });
 
   test('GET /health returns 200', async () => {
     const res = await get(port, '/health');
@@ -96,6 +113,15 @@ describe('HTTP health check endpoint', () => {
     expect(typeof body.uptime).toBe('number');
     expect(body.uptime).toBeGreaterThan(0);
     expect(new Date(body.timestamp).getTime()).toBeGreaterThanOrEqual(before - 1000);
+  });
+
+  test('response includes a brief metrics summary (totals only, no player list)', async () => {
+    const res = await get(port, '/health');
+    const body = JSON.parse(res.body);
+    expect(typeof body.metrics.totalRoundsAllTime).toBe('number');
+    expect(typeof body.metrics.totalRoundsToday).toBe('number');
+    expect(typeof body.metrics.currentActivePlayers).toBe('number');
+    expect(body.metrics.players).toBeUndefined();
   });
 
   test('GET / returns 404', async () => {

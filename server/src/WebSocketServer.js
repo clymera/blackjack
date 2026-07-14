@@ -47,11 +47,13 @@ const DEFAULT_SEAT_HOLD_MS = 10 * 60 * 1000;
 const DEFAULT_IDLE_HOLD_MS = 5 * 60 * 1000;
 
 class WebSocketServer {
-  constructor({ httpServer, tableManager, inactivityTimeoutMs = DEFAULT_INACTIVITY_TIMEOUT_MS, seatHoldMs = DEFAULT_SEAT_HOLD_MS, idleHoldMs = DEFAULT_IDLE_HOLD_MS }) {
+  constructor({ httpServer, tableManager, metricsCollector = null, inactivityTimeoutMs = DEFAULT_INACTIVITY_TIMEOUT_MS, seatHoldMs = DEFAULT_SEAT_HOLD_MS, idleHoldMs = DEFAULT_IDLE_HOLD_MS }) {
     this._tm = tableManager;
+    this._metrics = metricsCollector;
     this._advisor = new BasicStrategyAdvisor();
     this._betting = new BettingService();
     this._chatHistory = [];
+    this._roundStartedAt = null;
     this._INACTIVITY_TIMEOUT_MS = inactivityTimeoutMs;
     this._SEAT_HOLD_MS = seatHoldMs;
     this._IDLE_HOLD_MS = idleHoldMs;
@@ -77,6 +79,7 @@ class WebSocketServer {
     this._idleHoldDeadlines = new Map();
 
     this._wss = new ws.WebSocketServer({ server: httpServer });
+    this._metrics?.setWss(this._wss);
     this._wss.on('connection', (socket) => this._onConnection(socket));
 
     setInterval(() => {
@@ -134,6 +137,8 @@ class WebSocketServer {
       case 'SWITCH_CARDS':        return this._handleSwitchCards(socket);
       case 'KEEP_CARDS':          return this._handleKeepCards(socket);
       case 'SWITCH_HINT_REQUEST': return this._handleSwitchHintRequest(socket);
+      case 'ZAP':                 return this._handleZap(socket);
+      case 'DECLINE_ZAP':         return this._handleDeclineZap(socket);
       case 'CHAT':                return this._handleChat(socket, payload);
       case 'LEAVE':               return this._handleLeave(socket);
       default:
@@ -150,6 +155,8 @@ class WebSocketServer {
   _onDisconnect(socket) {
     const seat = this._tm.getSeat(socket);
     if (seat !== null) {
+      const player = this._tm.table.getPlayer(seat);
+      this._metrics?.onPlayerDisconnected(player?.name);
       this._holdSeatOnDisconnect(socket, seat);
     }
   }
@@ -234,6 +241,7 @@ class WebSocketServer {
     }
 
     this._tm.addConnection(socket, seat);
+    this._metrics?.onPlayerConnected(player.name);
 
     // Issue a session token for reconnection
     const token = this._generateToken();
@@ -580,8 +588,12 @@ class WebSocketServer {
 
     const advisor = this._tm.table.variant.getAdvisor(this._tm.table.holeCardTier) || this._advisor;
     const isFreeHand = (player.freeBetAmounts?.[player._activeHandIdx] ?? 0) > 0;
-    const action = advisor.getRecommendation(player.hand, dealerUpCard, isFreeHand);
-    const reasoning = this._buildReasoning(player.hand, dealerUpCard, advisor, isFreeHand, table.holeCardTier);
+    // Third advisor argument is interpreted per-variant: FreeBetStrategyAdvisor
+    // reads it as isFreeHand, ZappitStrategyAdvisor as canZap. Each is always
+    // false for the other's variant, so combining them is safe.
+    const advisorContext = isFreeHand || table.canZap(seat);
+    const action = advisor.getRecommendation(player.hand, dealerUpCard, advisorContext);
+    const reasoning = this._buildReasoning(player.hand, dealerUpCard, advisor, advisorContext, table.holeCardTier);
     this._tm.send(socket, 'HINT_RESPONSE', { action, reasoning });
   }
 
@@ -618,6 +630,42 @@ class WebSocketServer {
     }
     this._clearTurnTimer();
     table.playerKeepCards(seat);
+    this._afterPlayingAction();
+  }
+
+  _handleZap(socket) {
+    const seat = this._tm.getSeat(socket);
+    if (seat === null) return this._tm.sendError(socket, 'Not in a game. Send JOIN first.');
+    const table = this._tm.table;
+    if (table.phase !== TablePhase.PLAYING) {
+      return this._tm.sendError(socket, 'ZAP is only valid during the playing phase.');
+    }
+    if (!table.canZap(seat)) {
+      if (table.getZapDecisions()[seat] === true) {
+        return this._tm.sendError(socket, 'Already decided for this round.');
+      }
+      return this._tm.sendError(socket, 'Not your turn.');
+    }
+    this._clearTurnTimer();
+    table.playerZap(seat);
+    this._afterPlayingAction();
+  }
+
+  _handleDeclineZap(socket) {
+    const seat = this._tm.getSeat(socket);
+    if (seat === null) return this._tm.sendError(socket, 'Not in a game. Send JOIN first.');
+    const table = this._tm.table;
+    if (table.phase !== TablePhase.PLAYING) {
+      return this._tm.sendError(socket, 'DECLINE_ZAP is only valid during the playing phase.');
+    }
+    if (!table.canZap(seat)) {
+      if (table.getZapDecisions()[seat] === true) {
+        return this._tm.sendError(socket, 'Already decided for this round.');
+      }
+      return this._tm.sendError(socket, 'Not your turn.');
+    }
+    this._clearTurnTimer();
+    table.playerDeclineZap(seat);
     this._afterPlayingAction();
   }
 
@@ -672,6 +720,7 @@ class WebSocketServer {
 
   _startRound() {
     this._clearAllBettingTimers();
+    this._roundStartedAt = Date.now();
 
     const table = this._tm.table;
 
@@ -711,6 +760,61 @@ class WebSocketServer {
       const player = table.getPlayer(o.seat);
       if (player) o.chipBalance = player.chipBalance;
     });
+
+    this._recordRoundMetrics(table);
+  }
+
+  // Translates domain outcome vocabulary ('win'/'lose'/'push'/'blackjack') to the
+  // metrics vocabulary ('win'/'loss'/'push') — a natural blackjack still counts as a win.
+  _toMetricsOutcome(domainOutcome) {
+    if (domainOutcome === 'blackjack') return 'win';
+    if (domainOutcome === 'lose') return 'loss';
+    return domainOutcome;
+  }
+
+  // Mirrors client/src/components/FeedbackPanel.jsx's verdict() so a decision that
+  // falls back to "hit" because the player couldn't afford to double/split still
+  // counts as correct rather than penalizing strategyAccuracy.
+  _isCorrectDecision(action, recommendation) {
+    const normalized = action === 'doubleDown' ? 'double' : action;
+    if (normalized === recommendation) return true;
+    if (recommendation === 'double' && normalized === 'hit') return true;
+    if (recommendation === 'split' && normalized === 'hit') return true;
+    return false;
+  }
+
+  _recordRoundMetrics(table) {
+    if (!this._metrics) return;
+
+    const seatResults = this._pendingRoundResult.outcomes;
+    const durationSecs = this._roundStartedAt
+      ? Math.max(0, Math.round((Date.now() - this._roundStartedAt) / 1000))
+      : 0;
+
+    this._metrics.onRoundCompleted({
+      variant: table.variant.name,
+      playerCount: seatResults.length,
+      durationSecs,
+      outcomes: seatResults.map(o => this._toMetricsOutcome(o.outcome)),
+    });
+
+    for (const seatResult of seatResults) {
+      const player = table.getPlayer(seatResult.seat);
+      if (!player) continue;
+
+      const decisions = seatResult.actionLog
+        .filter(entry => entry.recommendation)
+        .map(entry => ({ correct: this._isCorrectDecision(entry.action, entry.recommendation) }));
+
+      seatResult.handResults.forEach((handResult, i) => {
+        this._metrics.onPlayerHandCompleted(player.name, {
+          outcome: this._toMetricsOutcome(handResult.outcome),
+          wasBlackjack: player.hands[i] ? player.hands[i].isBlackjack() : false,
+          decisions: i === 0 ? decisions : [],
+          variant: table.variant.name,
+        });
+      });
+    }
   }
 
   // Called after any player action during PLAYING: broadcasts state, starts next turn timer.
@@ -974,6 +1078,10 @@ class WebSocketServer {
     if (table.variant.requiresSwitchPhase() && table.canSwitch(seat)) {
       table.playerKeepCards(seat);
     }
+    // For Zappit: auto-decline the zap if still pending
+    if (table.variant.requiresZapPhase() && table.canZap(seat)) {
+      table.playerDeclineZap(seat);
+    }
     // Auto-stand through all hands for this seat
     while (table.phase === TablePhase.PLAYING && table.activeSeat === seat) {
       table.playerStand(seat);
@@ -1045,6 +1153,8 @@ class WebSocketServer {
       isFreeSplit: table.isFreeSplit(table.activeSeat),
       switchDecisions: table.phase === TablePhase.PLAYING && table.variant.requiresSwitchPhase()
         ? table.getSwitchDecisions() : null,
+      zapDecisions: table.phase === TablePhase.PLAYING && table.variant.requiresZapPhase()
+        ? table.getZapDecisions() : null,
       variant: table.variant.name,
       availableVariants: registry.list(),
       players: this._serializePlayers(),
@@ -1104,6 +1214,20 @@ class WebSocketServer {
           switchAction = { action: switchLog.action, recommendation: action, reasoning };
         }
 
+        let zapAction = null;
+        const zapLog = table.getZapLog(seat);
+        if (zapLog && zapLog.dealerUpCard) {
+          const h = new Hand();
+          zapLog.cards.forEach(c => h.addCard(new Card(c.suit, c.rank)));
+          const dealerCard = new Card(zapLog.dealerUpCard.suit, zapLog.dealerUpCard.rank);
+          // canZap=true so the recommendation reflects the zap-aware chart entry
+          // for this hand, exactly as it was when the decision was live.
+          const rec = advisor.getRecommendation(h, dealerCard, true);
+          const recommendation = rec === 'zap' ? 'zap' : 'decline';
+          const reasoning = this._buildReasoning(h, dealerCard, advisor, true, table.holeCardTier);
+          zapAction = { action: zapLog.action, recommendation, reasoning };
+        }
+
         return {
           seat,
           name: player.name,
@@ -1112,6 +1236,8 @@ class WebSocketServer {
           playerHand: player.hands[0].getCards().map(c => ({ suit: c.suit, rank: c.rank })),
           actionLog,
           switchAction,
+          zapAction,
+          zapped: table.didZap(seat),
           chipBalance: player.chipBalance,
           handResults,
         };
@@ -1148,6 +1274,7 @@ class WebSocketServer {
         isInactive: player.isInactive,
         idleHoldDeadline: this._idleHoldDeadlines.get(seat) ?? null,
         activeHandIndex: player._activeHandIdx,
+        zapped: table.didZap(seat),
         hands,
       };
     });
@@ -1165,7 +1292,7 @@ class WebSocketServer {
     };
   }
 
-  _buildReasoning(playerHand, dealerUpCard, advisor, isFreeHand = false, holeCardTier = null) {
+  _buildReasoning(playerHand, dealerUpCard, advisor, advisorContext = false, holeCardTier = null) {
     const score = playerHand.getScore();
     const soft = playerHand.isSoft();
     const cards = playerHand.getCards();
@@ -1173,7 +1300,7 @@ class WebSocketServer {
     const handDesc = isPair
       ? `pair of ${cards[0].rank}s`
       : `${soft ? 'soft' : 'hard'} ${score}`;
-    const label = advisor.getActionLabel(playerHand, dealerUpCard, isFreeHand);
+    const label = advisor.getActionLabel(playerHand, dealerUpCard, advisorContext);
     const downUnderNote = _downUnderHoleCardNote(holeCardTier, dealerUpCard);
     return `${label} — ${handDesc} vs dealer ${dealerUpCard.rank}${downUnderNote}`;
   }

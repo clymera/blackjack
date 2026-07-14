@@ -37,6 +37,7 @@ function makeGameState(phase, playerOverrides = {}, extra = {}) {
     canAffordSplit: false,
     isFreeSplit: false,
     switchDecisions: null,
+    zapDecisions: null,
     turnDeadline: null,
     bettingDeadline: null,
     ...extra,
@@ -64,6 +65,8 @@ const baseProps = {
   onSwitch: noop,
   onKeep: noop,
   onSwitchHint: noop,
+  onZap: noop,
+  onDeclineZap: noop,
   onNewRound: noop,
   onLeave: noop,
   onBack: noop,
@@ -146,6 +149,54 @@ describe('GameTable — PLAYING phase', () => {
   test('does not show I\'m Back banner when player is not inactive', () => {
     render(<GameTable {...baseProps} gameState={playingState()} />);
     expect(screen.queryByText(/you were marked inactive/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('GameTable — Zappit zap/decline turn', () => {
+  function zapPendingState() {
+    return makeGameState('PLAYING',
+      {
+        chipBalance: 490, currentBet: 10, score: 16, status: 'playing',
+        cards: [{ rank: '9', suit: 'spades' }, { rank: '7', suit: 'hearts' }],
+        hands: [{ cards: [{ rank: '9', suit: 'spades' }, { rank: '7', suit: 'hearts' }], score: 16, bet: 10, freeBetAmount: 0, status: 'playing' }],
+      },
+      { activeSeat: 1, variant: 'zappit', zapDecisions: {} }
+    );
+  }
+
+  test('shows Zap/Decline buttons instead of Hit/Stand when the local seat has not decided', () => {
+    render(<GameTable {...baseProps} gameState={zapPendingState()} />);
+    expect(screen.getByRole('button', { name: /^zap$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /decline/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^hit$/i })).not.toBeInTheDocument();
+  });
+
+  test('calls onZap when Zap button clicked', () => {
+    const onZap = jest.fn();
+    render(<GameTable {...baseProps} gameState={zapPendingState()} onZap={onZap} />);
+    fireEvent.click(screen.getByRole('button', { name: /^zap$/i }));
+    expect(onZap).toHaveBeenCalled();
+  });
+
+  test('shows normal Hit/Stand once the local seat has decided (zapDecisions[seat]=true)', () => {
+    const gs = zapPendingState();
+    gs.zapDecisions = { 1: true };
+    render(<GameTable {...baseProps} gameState={gs} />);
+    expect(screen.getByRole('button', { name: /^hit$/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^zap$/i })).not.toBeInTheDocument();
+  });
+
+  test('non-zappit variants never show Zap/Decline buttons', () => {
+    const gs = makeGameState('PLAYING',
+      {
+        chipBalance: 490, currentBet: 10, score: 15, status: 'playing',
+        cards: [{ rank: 'K', suit: 'spades' }, { rank: '5', suit: 'hearts' }],
+        hands: [{ cards: [{ rank: 'K', suit: 'spades' }, { rank: '5', suit: 'hearts' }], score: 15, bet: 10, freeBetAmount: 0, status: 'playing' }],
+      },
+      { activeSeat: 1 }
+    );
+    render(<GameTable {...baseProps} gameState={gs} />);
+    expect(screen.queryByRole('button', { name: /^zap$/i })).not.toBeInTheDocument();
   });
 });
 

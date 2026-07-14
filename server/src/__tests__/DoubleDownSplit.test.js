@@ -1,5 +1,4 @@
 const http = require('http');
-const ws = require('ws');
 const { Card } = require('../domain/Card');
 const { GameRuleSet } = require('../domain/GameRuleSet');
 const { Table } = require('../domain/Table');
@@ -8,6 +7,7 @@ const { BettingService } = require('../domain/BettingService');
 const { BasicStrategyAdvisor } = require('../domain/BasicStrategyAdvisor');
 const { TableManager } = require('../TableManager');
 const { WebSocketServer } = require('../WebSocketServer');
+const { openClient, action, collectMsgs } = require('./wsTestHelpers');
 
 jest.setTimeout(6000);
 
@@ -508,31 +508,6 @@ function startServer(shoe) {
 }
 
 function stopServer(s) { return new Promise(r => s.close(r)); }
-
-function openClient(port) {
-  return new Promise((resolve, reject) => {
-    const client = new ws(`ws://localhost:${port}`);
-    client.once('open', () => resolve(client));
-    client.once('error', reject);
-  });
-}
-
-function action(client, event, payload = {}) {
-  client.send(JSON.stringify({ type: 'ACTION', event, payload }));
-}
-
-function collectMsgs(client, count) {
-  const msgs = [];
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => reject(new Error(`timeout — got ${msgs.length}/${count}: ${msgs.map(m=>m.event).join(',')}`)), 4000);
-    function onMsg(data) {
-      msgs.push(JSON.parse(data));
-      if (msgs.length === count) { clearTimeout(t); resolve(msgs); }
-      else client.once('message', onMsg);
-    }
-    client.once('message', onMsg);
-  });
-}
 
 // Alice=K+5 (15), Dealer=7+K=17, extra for DD=3 → Alice stands at 18
 // Shoe: K(P1 c1), 7(D c1), 5(P1 c2), K(D c2), 3(DD card)
