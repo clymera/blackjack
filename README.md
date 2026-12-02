@@ -31,9 +31,11 @@ Include a current count for each hand to help the user track their current score
 ```
 After clarifying a few design decisions, we created the plan in [`steps.txt`](./steps.txt) and began building. 
 
----
-
 After I was happy with the initial version, I set up the CI/CD pipeline complete with linting, testing, and automatic Render deployments. I've added several more variants, a play-by-play decision correctness display, and a chat window for participants. New features were always added on feature branches, tested, and then merged when ready. I even had Claude auto-generate PlantUML design documentation. It has been a fun little project and a nice chance to practice AI software development with a game that I find enjoyable. 
+
+If you are a blackjack expert, you may notice that the variants have been slightly simplified. There is no surrender (I never surrender!), no insurance, and the blackjack payout is always 3:2 (except in switch where it is 1:1 and that is a core part of the variant). I had to hand write the strategy tables for each variant (Claude does not read them well from Wizard of Odds and other game info websites). 
+
+---
 
 ## Tech Stack
 
@@ -104,7 +106,7 @@ Variants are pluggable via the `IGameVariant` interface. Each supplies its own r
 
 | Variant | Key Rule Difference |
 |---|---|
-| **Standard** | Classic 6-deck blackjack, dealer stands on soft 17 |
+| **Standard** | Classic 6-deck blackjack, dealer hits soft 17 |
 | **Free Bet** | Doubles and splits on qualifying hands cost no chips |
 | **Blackjack Switch** | Dealt two hands; may swap second cards between them |
 | **Double Down Madness** | Double down allowed on any number of cards, not just the first two |
