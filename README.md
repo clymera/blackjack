@@ -184,6 +184,8 @@ The client includes a **Dashboard** page with a `HealthPanel`, `ActivityPanel` (
 
 ## Design Documentation
 
+[`architecture-decisions.md`](./architecture-decisions.md) records the major technical decisions, who made them, the rationale, and the trade-offs — including an honest note on which decisions were made by the project owner vs. recommended during AI-assisted planning.
+
 The [`diagrams/`](./diagrams/) directory contains PlantUML source for the full system design.
 
 **Server:** class diagram, table phase state machine, player connection lifecycle, round activity flow, sequence diagram for a full multiplayer round (including the betting-timeout race condition fix)
