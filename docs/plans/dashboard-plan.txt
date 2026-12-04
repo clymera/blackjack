@@ -1,0 +1,545 @@
+NOTE: This is the original plan written before implementation. The built system
+may differ in details. See README.md and the source code for the current state.
+--------------------------------------------------------------------------------
+
+================================================================================
+  BLACKJACK — METRICS DASHBOARD PLAN
+  Public dashboard at /dashboard in existing React app
+  Real-time + historical persistence · No additional Render service needed
+================================================================================
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  OVERVIEW
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+The dashboard is a public /dashboard route in the existing React app. It
+displays three categories of metrics:
+
+  1. Server Health    — uptime, memory usage, active WebSocket connections
+  2. Game Activity    — rounds played, hands per hour, active players
+  3. Player Stats     — win/loss/push rates, most common outcomes, top players
+
+Metrics are:
+  - Collected on the server and exposed via a REST endpoint (GET /metrics)
+  - Pushed in real-time to the dashboard via the existing WebSocket connection
+    using a new METRICS_UPDATE event type
+  - Persisted to a JSON file on the server so history survives restarts
+
+Persistence strategy: SQLite via the `better-sqlite3` package.
+  - Lightweight, zero configuration, no additional Render service needed
+  - Single file database stored at /server/data/metrics.db
+  - Far more robust than a JSON file for querying historical aggregates
+  - better-sqlite3 is synchronous, which fits cleanly into the existing
+    non-async Express/WebSocket architecture
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  METRICS REFERENCE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Server Health (live, not persisted — resets on restart by nature):
+  uptime                  seconds since server start
+  memoryUsedMB            process.memoryUsage().heapUsed / 1024 / 1024
+  memoryTotalMB           process.memoryUsage().heapTotal / 1024 / 1024
+  activeConnections       wss.clients.size
+  environment             NODE_ENV (staging / production)
+  serverVersion           package.json version field
+  lastRestartAt           ISO timestamp recorded at server startup
+
+Game Activity (persisted):
+  totalRoundsAllTime      count of all completed rounds ever
+  totalRoundsToday        count of rounds completed since midnight UTC
+  handsPerHour            rolling average over the last 60 minutes
+  peakConcurrentPlayers   highest simultaneous player count ever recorded
+  currentActivePlayers    players currently connected
+  variantBreakdown        rounds played per variant (standard, down-under, etc.)
+  averageRoundDuration    average seconds from deal to round result
+
+Player Stats (persisted per named player):
+  totalHands              hands played across all sessions
+  wins                    count of winning hands
+  losses                  count of losing hands
+  pushes                  count of pushed hands
+  winRate                 wins / (wins + losses + pushes) as a percentage
+  blackjacksHit           count of natural blackjacks
+  mostCommonOutcome       "win" | "loss" | "push"
+  strategyAccuracy        % of decisions matching Basic Strategy recommendation
+  favoriteVariant         variant played most often
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  PHASE 1 — PERSISTENCE LAYER (Server)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+STEP 1 — SQLite Database Setup
+--------------------------------
+Goal: Install SQLite and create the database schema that will store all
+      historical metrics.
+
+Tasks:
+  - Install better-sqlite3 in /server:
+      npm install better-sqlite3
+
+  - Create MetricsStore class at /server/src/metrics/MetricsStore.js:
+      constructor(dbPath)     opens or creates the SQLite database file
+      initialize()            creates tables if they do not exist
+      close()                 gracefully closes the connection on shutdown
+
+  - Create the following tables in initialize():
+
+    TABLE: rounds
+      id              INTEGER PRIMARY KEY AUTOINCREMENT
+      completed_at    TEXT (ISO timestamp)
+      variant         TEXT
+      player_count    INTEGER
+      duration_secs   INTEGER
+      outcome_counts  TEXT (JSON: { win: n, loss: n, push: n })
+
+    TABLE: player_stats
+      player_name         TEXT PRIMARY KEY
+      total_hands         INTEGER DEFAULT 0
+      wins                INTEGER DEFAULT 0
+      losses              INTEGER DEFAULT 0
+      pushes              INTEGER DEFAULT 0
+      blackjacks          INTEGER DEFAULT 0
+      correct_decisions   INTEGER DEFAULT 0
+      total_decisions     INTEGER DEFAULT 0
+      favorite_variant    TEXT
+      last_seen_at        TEXT
+
+    TABLE: server_events
+      id              INTEGER PRIMARY KEY AUTOINCREMENT
+      event_type      TEXT  (e.g. "restart", "peak_players")
+      value           TEXT  (JSON payload)
+      recorded_at     TEXT  (ISO timestamp)
+
+  - Add MetricsStore methods:
+      recordRound(roundData)              inserts into rounds table
+      upsertPlayerStats(name, statsData)  insert or update player_stats
+      recordServerEvent(type, value)      inserts into server_events
+      getRoundsSince(isoTimestamp)        returns rounds after a given time
+      getPlayerStats(name)                returns one player row
+      getAllPlayerStats()                 returns all player rows
+      getAggregates()                     returns computed totals:
+                                            total rounds, today's rounds,
+                                            variant breakdown
+
+  - Create /server/data/ directory; add /server/data/.gitkeep to track
+    the directory in git without committing the database file
+  - Add /server/data/metrics.db to .gitignore
+
+Jest tests to write:
+  - MetricsStore.initialize() creates all three tables
+  - recordRound() inserts a row; getRoundsSince() returns it
+  - upsertPlayerStats() creates a new row; calling again updates it
+  - getAggregates() returns correct totals after inserting known rounds
+  - Database persists between MetricsStore instance restarts (close + reopen)
+
+Verify: Run tests. Inspect metrics.db with a SQLite viewer to confirm
+        schema is correct.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  PHASE 2 — METRICS COLLECTION (Server)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+STEP 2 — MetricsCollector Class
+---------------------------------
+Goal: A single class that owns all metric collection logic. GameRound and
+      Table call into it at key lifecycle events — no metric logic lives
+      inside game classes.
+
+Tasks:
+  - Create MetricsCollector at /server/src/metrics/MetricsCollector.js:
+      constructor(metricsStore, wss)
+        metricsStore  → injected MetricsStore instance
+        wss           → injected WebSocket server (for broadcasting)
+
+  - Implement collection hooks (called by GameRound / Table / server):
+
+      onServerStart()
+        → record a "restart" server event with timestamp
+        → store server start time in memory for uptime calculation
+
+      onPlayerConnected(playerName)
+        → increment activeConnections counter in memory
+        → update peak if new high
+        → record "peak_players" event if new peak reached
+
+      onPlayerDisconnected(playerName)
+        → decrement activeConnections counter
+
+      onRoundCompleted(roundSummary)
+        roundSummary: { variant, playerCount, durationSecs, outcomes[] }
+        → call metricsStore.recordRound()
+        → update in-memory handsPerHour rolling window
+        → call broadcastMetricsUpdate()
+
+      onPlayerHandCompleted(playerName, handSummary)
+        handSummary: { outcome, wasBlackjack, decisions[], variant }
+        → call metricsStore.upsertPlayerStats()
+
+      getHealthSnapshot()
+        → returns live server health object (uptime, memory, connections)
+        → reads from process and in-memory state, not the database
+
+      getFullMetrics()
+        → merges getHealthSnapshot() with metricsStore.getAggregates()
+          and metricsStore.getAllPlayerStats()
+        → this is what GET /metrics and METRICS_UPDATE events return
+
+      broadcastMetricsUpdate()
+        → calls getFullMetrics() and broadcasts to all connected clients:
+          { type: "EVENT", event: "METRICS_UPDATE", payload: metrics }
+        → called after every round completes and every 30 seconds on a timer
+
+  - Inject MetricsCollector into GameRound and Table via constructor
+    (Dependency Inversion — neither class creates its own collector)
+
+SOLID notes:
+  - MetricsCollector has Single Responsibility: it knows about metrics only
+  - GameRound calls onRoundCompleted() but has no knowledge of storage
+  - MetricsStore has Single Responsibility: it knows about persistence only
+
+Jest tests to write:
+  - onRoundCompleted() calls metricsStore.recordRound() with correct data
+  - onPlayerConnected() x 3 → peak is updated to 3
+  - onPlayerConnected() x 3, onPlayerDisconnected() x 1 → active is 2,
+    peak remains 3
+  - getHealthSnapshot() returns uptime > 0, memory values > 0
+  - getFullMetrics() merges health + aggregates + player stats correctly
+  - broadcastMetricsUpdate() sends METRICS_UPDATE to all wss clients
+
+Verify: Play a round; check server logs to confirm onRoundCompleted was
+        called and metrics.db has a new row in the rounds table.
+
+
+STEP 3 — Wire Collection Points into Game Lifecycle
+-----------------------------------------------------
+Goal: Call MetricsCollector hooks at the right moments in the existing
+      game flow without adding metric logic to game classes.
+
+Touch points (minimal changes to existing classes):
+
+  Server startup (index.js):
+    metricsCollector.onServerStart()
+
+  TableManager (or SessionManager for single-player):
+    onPlayerConnected()     → after successful JOIN
+    onPlayerDisconnected()  → after WebSocket close event
+
+  GameRound (end of round):
+    metricsCollector.onRoundCompleted({
+      variant:      this.variant.name,
+      playerCount:  this.players.length,
+      durationSecs: Math.floor((Date.now() - this.startedAt) / 1000),
+      outcomes:     this.players.map(p => p.outcome)
+    })
+
+  GameRound (after each player hand resolves):
+    metricsCollector.onPlayerHandCompleted(player.name, {
+      outcome:     player.outcome,
+      wasBlackjack: player.hand.isBlackjack(),
+      decisions:   player.decisionHistory,
+      variant:     this.variant.name
+    })
+
+  Set a 30-second broadcast interval in the server:
+    setInterval(() => metricsCollector.broadcastMetricsUpdate(), 30000)
+
+Jest tests to write:
+  - Full round simulation: confirm MetricsCollector methods called in
+    correct order with correct arguments (use Jest mocks for collector)
+  - Server startup: onServerStart() called exactly once
+  - Player disconnect mid-round: onPlayerDisconnected() still called
+
+Verify: Play two rounds with two players. Query metrics.db — confirm
+        rounds table has 2 rows, player_stats has 2 rows.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  PHASE 3 — METRICS API (Server)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+STEP 4 — GET /metrics Endpoint
+--------------------------------
+Goal: A REST endpoint the React dashboard can call on initial page load to
+      get the full metrics snapshot before WebSocket updates begin.
+
+Tasks:
+  - Add GET /metrics route to Express:
+      app.get('/metrics', (req, res) => {
+        res.json(metricsCollector.getFullMetrics());
+      })
+
+  - Response shape:
+      {
+        health: {
+          uptime: 3600,
+          memoryUsedMB: 45.2,
+          memoryTotalMB: 64.0,
+          activeConnections: 3,
+          environment: "production",
+          serverVersion: "1.0.0",
+          lastRestartAt: "2026-07-01T12:00:00Z"
+        },
+        activity: {
+          totalRoundsAllTime: 1420,
+          totalRoundsToday: 38,
+          handsPerHour: 12.4,
+          peakConcurrentPlayers: 6,
+          currentActivePlayers: 3,
+          averageRoundDuration: 47,
+          variantBreakdown: {
+            standard: 980,
+            "down-under": 312,
+            "double-down-madness": 128
+          }
+        },
+        players: [
+          {
+            name: "Alice",
+            totalHands: 142,
+            winRate: 48.2,
+            blackjacksHit: 11,
+            strategyAccuracy: 91.4,
+            favoriteVariant: "standard"
+          },
+          ...
+        ]
+      }
+
+  - Update /health to include a brief metrics summary (just totals, not
+    the full player list) so the CI smoke tests can verify metrics are
+    being collected without a separate call
+
+Jest tests to write:
+  - GET /metrics returns 200 with correct top-level keys
+  - health section contains all required fields
+  - activity section contains all required fields
+  - players array contains correct data after known rounds played
+
+Verify: curl https://blackjack-server-staging.onrender.com/metrics
+        Should return full JSON with all three sections populated.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  PHASE 4 — REACT DASHBOARD (Client)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+STEP 5 — Routing & Data Hook
+------------------------------
+Goal: Add the /dashboard route to the React app and a hook that manages
+      metrics data from both the initial REST call and ongoing WebSocket
+      updates.
+
+Tasks:
+  - Install react-router-dom if not already present:
+      npm install react-router-dom
+  - Add routes to App.jsx:
+      /          → existing GameTable / JoinScreen flow
+      /dashboard → new DashboardPage component
+
+  - Create useDashboardMetrics() custom hook:
+      On mount:
+        → fetch GET /metrics (REST) to populate initial data immediately
+        → subscribe to METRICS_UPDATE events from the existing WebSocket
+          connection via useGameState() or useWebSocket()
+      On METRICS_UPDATE received:
+        → merge new data into local state
+      Returns: { metrics, isLoading, lastUpdatedAt }
+
+  - Add a "Dashboard" nav link in the app header visible from all screens
+
+Jest/React Testing Library tests to write:
+  - useDashboardMetrics: initial fetch populates metrics state
+  - useDashboardMetrics: METRICS_UPDATE event merges into state correctly
+  - DashboardPage renders without crashing when metrics is null (loading)
+  - Nav link to /dashboard is present in the app header
+
+
+STEP 6 — Server Health Panel
+------------------------------
+Goal: Display live server health metrics in the dashboard.
+
+Component: HealthPanel
+
+Displays:
+  - Status indicator: large green dot + "Online" (or red + "Degraded" if
+    memoryUsedMB / memoryTotalMB > 90%)
+  - Uptime formatted as: "2d 4h 37m"
+  - Memory usage: progress bar showing used / total MB
+  - Active WebSocket connections: number with a people icon
+  - Environment badge: "Production" or "Staging"
+  - Server version: small text
+  - Last restart: relative time (e.g. "3 days ago")
+  - Updates live via METRICS_UPDATE — no manual refresh needed
+
+Jest/React Testing Library tests to write:
+  - HealthPanel: shows green status when memory < 90%
+  - HealthPanel: shows red status when memory >= 90%
+  - HealthPanel: formats uptime correctly for days/hours/minutes
+  - HealthPanel: renders correct connection count
+
+
+STEP 7 — Game Activity Panel
+------------------------------
+Goal: Display game activity metrics with simple charts.
+
+Component: ActivityPanel
+Install recharts for charts: npm install recharts
+
+Displays:
+  - Total rounds all time: large number
+  - Rounds today: large number with a "today" label
+  - Hands per hour: rolling average with a small sparkline chart
+    (last 12 hours of hourly round counts — pulled from GET /metrics)
+  - Current active players vs peak: "3 / 6 peak"
+  - Average round duration: "47 seconds"
+  - Variant breakdown: horizontal bar chart showing rounds per variant
+    as both count and percentage
+
+Jest/React Testing Library tests to write:
+  - ActivityPanel: renders all stat labels
+  - ActivityPanel: variant breakdown chart renders one bar per variant
+  - ActivityPanel: "0 rounds today" renders correctly (no divide-by-zero)
+
+
+STEP 8 — Player Stats Panel
+-----------------------------
+Goal: Display a leaderboard-style table of all players who have ever
+      played, sorted by win rate.
+
+Component: PlayerStatsPanel
+
+Displays a sortable table with columns:
+  - Player name
+  - Total hands played
+  - Win rate (%)          sortable — default sort descending
+  - Blackjacks hit
+  - Strategy accuracy (%) color-coded: green ≥ 85%, yellow 70–84%, red < 70%
+  - Favorite variant
+  - Last seen (relative time, e.g. "2 hours ago")
+
+Additional features:
+  - Click a player row to expand an inline detail card showing:
+      win / loss / push breakdown as a small pie chart (recharts)
+      decision accuracy breakdown (correct vs incorrect)
+  - Search/filter input to find a player by name
+  - Minimum 5 hands played to appear in the table (filters out noise)
+
+Jest/React Testing Library tests to write:
+  - PlayerStatsPanel: renders correct number of rows from mock data
+  - PlayerStatsPanel: sorting by win rate works correctly
+  - PlayerStatsPanel: search filters rows by name
+  - PlayerStatsPanel: players with < 5 hands are excluded
+  - Strategy accuracy color: green for 90%, yellow for 75%, red for 60%
+
+
+STEP 9 — Dashboard Layout & Auto-Refresh Indicator
+----------------------------------------------------
+Goal: Assemble all panels into a polished dashboard page with a clear
+      indication of when data was last updated.
+
+Component: DashboardPage
+
+Layout:
+  - Page header: "Blackjack Dashboard" + environment badge
+  - Top row: HealthPanel (full width)
+  - Middle row: ActivityPanel (left 60%) + quick stats sidebar (right 40%)
+    Quick stats sidebar:
+      - Current active players
+      - Total rounds all time
+      - Server uptime
+  - Bottom row: PlayerStatsPanel (full width)
+  - Footer: "Last updated: <relative time>" + a subtle pulsing dot to
+    indicate live connection. If WebSocket drops, dot turns grey and
+    shows "Reconnecting..."
+
+Navigation:
+  - "← Back to Game" link returns player to the game table
+  - Dashboard is accessible without being in a game (anyone can visit /dashboard)
+
+Jest/React Testing Library tests to write:
+  - DashboardPage: renders all three panels
+  - DashboardPage: shows "Reconnecting..." when WebSocket is disconnected
+  - DashboardPage: "Last updated" timestamp updates when METRICS_UPDATE received
+  - Back to game link navigates to /
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  IMPLEMENTATION ORDER — SUMMARY
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  Phase 1 — Persistence layer
+    Step 1   MetricsStore: SQLite setup, schema, query methods
+
+  Phase 2 — Metrics collection
+    Step 2   MetricsCollector: collection hooks, broadcast logic
+    Step 3   Wire collection points into GameRound, Table, server startup
+
+  Phase 3 — Metrics API
+    Step 4   GET /metrics endpoint + update /health to include totals
+
+  *** Verify: curl /metrics returns correct data before touching the client
+
+  Phase 4 — React dashboard
+    Step 5   /dashboard route + useDashboardMetrics() hook
+    Step 6   HealthPanel component
+    Step 7   ActivityPanel component + recharts
+    Step 8   PlayerStatsPanel component
+    Step 9   DashboardPage layout + auto-refresh indicator
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  KEY DESIGN DECISIONS
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  1. SQLite over a JSON file.
+     Better-sqlite3 gives you real queries, atomic writes, and no risk of
+     file corruption on an unclean shutdown. A JSON file would need manual
+     locking logic to be safe.
+
+  2. MetricsCollector is injected, never imported directly by game classes.
+     GameRound and Table call hooks on an injected collector. This means
+     you can pass a no-op mock collector in tests and the game classes
+     never need to know about metrics at all.
+
+  3. REST for initial load, WebSocket for updates.
+     The dashboard fetches GET /metrics on mount to populate immediately,
+     then switches to METRICS_UPDATE events for live updates. This avoids
+     a blank dashboard on first load while the first WebSocket event arrives.
+
+  4. 30-second broadcast interval + event-driven updates.
+     Health metrics (memory, uptime) are pushed every 30 seconds on a
+     timer. Game metrics (rounds, player stats) are pushed immediately
+     after each round completes. This keeps the dashboard feeling live
+     without hammering the server.
+
+  5. MetricsCollector owns broadcasting, not GameRound.
+     GameRound calls onRoundCompleted() and moves on. MetricsCollector
+     decides whether and how to broadcast. This respects Single Responsibility
+     and means broadcast logic never leaks into game flow.
+
+  6. No authentication on /dashboard or /metrics.
+     Per requirements, the dashboard is public. If you later want to add
+     an admin-only view with more sensitive data, the pattern is to add a
+     separate /metrics/admin endpoint behind a simple API key check.
+
+  7. /server/data/ is gitignored.
+     The SQLite database file is never committed. On a fresh Render deploy,
+     the data/ directory is created on first run and the database is
+     initialized empty. Historical data accumulates on the live server
+     and persists across restarts (Render preserves the filesystem between
+     deploys on the same instance).
+
+  8. Render filesystem caveat.
+     Render's free tier does not guarantee persistent disk between deploys
+     if the instance is replaced (e.g. after an infrastructure event).
+     For true persistence across instance replacements, a future upgrade
+     path is to move the SQLite file to Render's persistent disk add-on
+     ($0.25/GB/month) or migrate to a hosted SQLite service like Turso.
+     For now, the free tier behaviour (persists across restarts, may reset
+     on instance replacement) is acceptable for a personal project.
+
+================================================================================
