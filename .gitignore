@@ -5,3 +5,26 @@ server/data/*.db
 server/data/*.db-journal
 server/data/*.db-wal
 server/data/*.db-shm
+
+# Test coverage reports
+coverage/
+
+# macOS metadata
+.DS_Store
+
+# Local planning / scratch files (not part of the project)
+dashboard-plan.txt
+render-deployment-guide.txt
+double-down-madness-strategy.txt
+down_under_strategy.txt
+free-bet-strategy.txt
+switch-strategy.txt
+zappit_strategy.txt
+zombie_strategy.txt
+down-under-blackjack-plan.txt
+implement_down_under.md
+implement_plan.md
+project-summary.md
+down-under-bj-high.png
+down-under-bj-medium.png
+down-under-bj-small.png
