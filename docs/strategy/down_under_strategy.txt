@@ -1,0 +1,103 @@
+format = <player card|player card range>, <Action H|D|S|P>  <up card|up card range>, ...
+
+SMALL HOLE CARD - HARD Totals
+4-8, H 2-11
+9, H 2-9, D 10, H 11
+10, D 2-4, H 5-8, D 9-11
+11, D 2-5, H 6, D 7-11
+12, H 2-8, S 9-10, H 11
+13, H 2-8, S 9-10, H 11
+14, S 2, H 3-7, S 8-11
+15, S 2-3, H 4-7, S 8-11
+16, S 2-3, H 4-6, S 7-11
+17-21, S 2-11
+
+SMALL HOLE CARD, SOFT TOTALS
+13-17, H 2-9, D 10, H 11
+18, S 2-5, H 6-7, S 8-9, D 10, H A
+19, S 2-9, D 10, S A
+20-21, S 2-A
+
+SMALL HOLE CARD, PAIRS
+2s, P 2-3, H 4-9, P 10, H A
+3s, H 2-9, P 10, H A
+4s, H 2-9, P 10, H A
+5s, D 2-4, H 5-8, D 9-A
+6s, H 2-8, P 9-10, H A
+7s, P 2-4, H 5-7, S 8, P 9-10, S A
+8s, P 2-6, S 7, P 8-11
+9s, P 2-4, S 5-8, P 9-10, S A
+10s, S 2-11
+As, P 2-A
+
+
+MEDIUM HOLE CARD, HARD TOTALS
+4-6, H 2-A
+7, H 2-6, D 7, H 8-A
+8, H 2-6, D 7-8, H 9-A
+9, H 2-5, D 6-9, H 10-A
+10, H 2-4, D 5-9, H 10-A
+11, H 2, D 3-9, H 10-A
+12, H 2-4, S 5-7, H 8-A
+13, H 2-4, S 5-8, H 9-A
+14, H 2-3, S 4-8, H 9-A
+15, H 2-3, S 4-8, H 9-A
+16, H 2, S 3-8, H 9-A
+17, S 2-10, H A
+18-21, S 2-A
+
+MEDIUM HOLE CARD, SOFT TOTALS
+13-17, H 2-5, D 6-8, H 9-A
+18, H 2-3, S 4-5, D 6-8, S 9-10, H A
+19, S 2-5, D 6-7, S 8-A
+20, S 2-6, D 7, S 8-A
+21, S 2-A
+
+MEDIUM HOLE CARD, PAIRS
+2s, H 2-5, P 6-9, H 10-A
+3s, H 2-5, P 6-9, H 10-A
+4s, H 2-5, P 6-7, D 8, H 9-A
+5s, H 2-4, D 5-9, H 10-A
+6s, H 2-4, P 5-9, H 10-A
+7s, H 2-3, S 4, P 5-9, H 10-A
+8s, P 2, S 3, P 4-10, H A
+9s, S 2-4, P 5-A
+10s, S 2-6, P 7, S 8-A
+11s, P 2-10, H A
+
+
+
+HIGH HOLE CARD, HIGH TOTALS
+4-7, H 2-A
+8, H 2-3, D 4-6, H 7-A
+9, H 2, D 3-6, H 7-A
+10, D 2-6, H 7-A
+11, D 2-6, H 7-A
+12, H 2, S 3-6, H 7-A
+13-16, S 2-6, H 7-A
+17, S 2-7, H 8-10, S A
+18, S 2-8, H 9-10, S A
+19, S 2-9, H 10, S A
+20-21, S 2-A
+
+
+HIGH HOLE CARD, SOFT TOTALS
+13-17, H 2, D 3-6, H 7-A
+18, S 2, D 3-6, S 7, H 8-A
+19, S 2, D 3-6, S 7-9, H 10, S A
+20, S 2-4, D 5-6, S 7-A
+21, S 2-A
+
+
+HIGH HOLE CARD, PAIRS
+2s, H 2, P 3-7, H 8-A
+3s, H 2, P 3-7, H 8-A
+4s, H 2, P 3-6, H 7-A
+5s, D 2-6, H 7-A
+6s, H 2, P 3-7, H 8-A
+7s, S 2, P 3-7, H 8-A
+8s, P 2-8, H 9-A
+9s, S 2, P 3-6, S 7, P 8-9, H 10, S A
+10s, S 2-5, P 6, S 7-A
+As, P 2-6, H 7-10, P A
+
