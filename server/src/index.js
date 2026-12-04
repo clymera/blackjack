@@ -88,6 +88,7 @@ setInterval(() => metricsCollector.broadcastMetricsUpdate(), METRICS_BROADCAST_I
 httpServer.listen(config.port, () => {
   console.log(`Blackjack server listening on port ${config.port}`);
   console.log(`Shoe: ${ruleSet.numDecks} decks, reshuffle at ${ruleSet.reshuffleThreshold * 100}%`);
-  console.log(`Dealer: stand on ${ruleSet.dealerHitsSoft17 ? 'hard' : 'all'} ${ruleSet.dealerStandThreshold}+`);
+  const soft17 = ruleSet.dealerHitsSoft17 ? `hits soft ${ruleSet.dealerStandThreshold}` : `stands on all ${ruleSet.dealerStandThreshold}+`;
+  console.log(`Dealer: ${soft17}`);
   console.log(`Variant: ${variant.name} — ${variant.description}`);
 });

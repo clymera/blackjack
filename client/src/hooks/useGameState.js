@@ -176,13 +176,6 @@ export function useGameState() {
         break;
 
       case 'PLAYER_RECONNECTED':
-        setDisconnectedSeats(prev => {
-          const next = new Set(prev);
-          next.delete(msg.payload.seat);
-          return next;
-        });
-        break;
-
       case 'PLAYER_LEFT':
         setDisconnectedSeats(prev => {
           const next = new Set(prev);

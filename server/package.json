@@ -8,6 +8,9 @@
     "start": "node src/index.js",
     "test": "jest --passWithNoTests"
   },
+  "nodemonConfig": {
+    "ignore": ["data/*"]
+  },
   "jest": {
     "testEnvironment": "node",
     "testMatch": [
