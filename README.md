@@ -224,4 +224,4 @@ node server/src/index.js --decks 4 --reshuffle-threshold 0.6
 
 ---
 
-Deployment is managed via [`render.yaml`](./render.yaml). The CI/CD pipeline plan and all Render setup steps are documented in [`cicd-plan.txt`](./cicd-plan.txt).
+Deployment is managed via [`render.yaml`](./render.yaml). The CI/CD pipeline plan and all Render setup steps are documented in [`docs/plans/cicd-plan.txt`](./docs/plans/cicd-plan.txt).
