@@ -1,0 +1,155 @@
+DOUBLE DOWN MADNESS — STRATEGY GUIDE
+======================================
+Source: Wizard of Odds (wizardofodds.com/games/blackjack/double-down-madness/)
+Last updated on source: Oct 07, 2025
+
+
+OVERVIEW
+--------
+Double Down Madness is a blackjack variant by Light and Wonder. The key
+differences from standard blackjack are:
+
+  - Players may double down at ANY time, on ANY number of cards
+  - Players may continue hitting AFTER doubling (except one special case)
+  - Players may re-double multiple times (each additional wager doubles
+    the previous double down wager: $10 → $20 → $40 → $80, etc.)
+  - Splitting is NOT allowed
+  - If the dealer draws to exactly 22, all STANDING wagers push
+    (busted player hands still lose)
+  - Dealer hits soft 17
+
+
+BLACKJACK PAYOUT VERSIONS
+--------------------------
+The strategy below applies to Version 1 (used at New York New York, Las Vegas),
+which is the most common version:
+
+  Version 1: Suited blackjack pays 2-1, unsuited blackjack pays 3-2
+  Version 2: All blackjacks pay 3-2
+  Version 3: Suited blackjack pays 3-1, unsuited blackjack pays 1-1
+
+
+STRATEGY — FIRST CARD RULES
+-----------------------------
+These rules apply based on the player's very first card before any others
+are dealt:
+
+  RULE 1: If the player's first card is a 10-point card (10, J, Q, K):
+    → Always DOUBLE
+
+  RULE 2: If the player's first card is an Ace:
+    → Always DOUBLE, EXCEPT:
+    → In Version 1 only: if the dealer also shows an Ace, then HIT instead
+
+
+STRATEGY — HARD TOTALS
+------------------------
+For any hard total (hand with no Ace, or Ace counted as 1), use the
+following table. Actions are: H = Hit, S = Stand, D = Double.
+
+NOTE: The strategy image on the source page covers hard totals.
+The written rules and context from the page indicate the following
+framework (implement using the image chart as the lookup reference):
+
+  - The hard total table covers player totals vs dealer up card (2 through Ace)
+  - Because doubling is allowed on any number of cards, the double option
+    appears in many more situations than standard blackjack
+  - After doubling, the player may continue to hit or re-double, so "D"
+    here means "double if the option improves EV, otherwise follow H/S"
+
+Hard Total Strategy Table (Player Total vs Dealer Up Card 2-A):
+  Refer to the strategy chart image at:
+  https://wizardofodds.com/media/content_images/599/double-down-madness-hard.jpg
+
+  Key known rules from the text:
+  - On hard totals where standard BJ says double (9, 10, 11), still double
+  - Doubling is advantageous in more situations due to the ability to
+    continue hitting after doubling
+  - Standing hands that would normally bust against dealer 22 instead push,
+    which shifts some borderline hit/stand decisions toward standing
+
+
+STRATEGY — SOFT TOTALS
+------------------------
+For any soft total (hand containing an Ace counted as 11), use the
+following table.
+
+Soft Total Strategy Table (Player Total vs Dealer Up Card 2-A):
+  Refer to the strategy chart image at:
+  https://wizardofodds.com/media/content_images/600/double-down-madness-soft.jpg
+
+  Key known rules from the text:
+  - Soft doubling is more aggressive than standard blackjack due to the
+    ability to continue hitting after the double
+  - The push-on-dealer-22 rule makes standing more attractive on soft totals
+    where you might otherwise hit in standard blackjack
+
+
+KEY RULE DIFFERENCES VS STANDARD BLACKJACK
+--------------------------------------------
+Implement these differences in the DoubleDownMadnessVariant class:
+
+  1. canDoubleDown(hand, gameState) → true at ANY point (any number of cards),
+     EXCEPT: if the player's only card so far is an Ace, they get exactly
+     one additional card and cannot re-double from that position.
+
+  2. canHitAfterDouble → true (player continues acting after doubling)
+
+  3. canSplit → false (splitting is not allowed in this variant)
+
+  4. dealerBust22Rule → if dealer total === 22, all standing (non-bust)
+     player hands result in a PUSH instead of a WIN.
+     Busted player hands still lose regardless.
+
+  5. dealerHitsSoft17 → true (dealer hits soft 17, same as many standard games)
+
+  6. reDoubleWager(previousAdditionalWager) → previousAdditionalWager * 2
+     Example sequence for a $10 base bet:
+       1st double: +$10 (total at risk: $20)
+       2nd double: +$20 (total at risk: $40)
+       3rd double: +$40 (total at risk: $80)
+       4th double: +$80 (total at risk: $160)
+
+
+IMPLEMENTATION NOTES FOR BasicStrategyAdvisor
+----------------------------------------------
+The DoubleDownMadnessAdvisor should implement IStrategyAdvisor and handle
+the following cases in order:
+
+  1. If player has exactly one card and it is a 10-point card → return "double"
+
+  2. If player has exactly one card and it is an Ace:
+       - Version 1 and dealer upcard is Ace → return "hit"
+       - All other cases → return "double"
+
+  3. For all other situations:
+       - If hand is soft → consult soft total lookup table
+       - If hand is hard → consult hard total lookup table
+       - If doubling is recommended and player has already doubled:
+           check canReDouble; if yes return "double", else return next
+           best action (hit or stand)
+
+  4. The advisor should accept a version parameter (1, 2, or 3) at
+     construction time to handle the ace-vs-ace edge case in Version 1.
+
+
+HOUSE EDGE REFERENCE (for documentation purposes)
+---------------------------------------------------
+  Version 1: 0.95% house edge (6 decks, cut card)
+  Version 2: 2.07% house edge
+  Version 3: 2.07% house edge
+
+  Average final wager: 1.57x the original bet (due to doubling frequency)
+  Element of risk (Version 1): 0.61%
+
+  Using a continuous shuffler instead of cut card reduces house edge by 0.03%.
+  Using 8 decks instead of 6 increases house edge by 0.03%.
+
+
+PUSH 22 SIDE BET (optional feature)
+-------------------------------------
+  - Pays 11 to 1 if the dealer draws to exactly 22
+  - House edge on this side bet: 11.76%
+  - The dealer plays out their full hand even if all players have busted,
+    specifically so this side bet can be settled
+  - Probability of dealer drawing to 22 (6 decks, hits soft 17): ~7.35%

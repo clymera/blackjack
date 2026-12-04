@@ -1,0 +1,494 @@
+NOTE: This is the original plan written before implementation. The built system
+may differ in details. See README.md and the source code for the current state.
+--------------------------------------------------------------------------------
+
+================================================================================
+  BLACKJACK — CI/CD PIPELINE PLAN
+  GitHub Actions (free tier) + Render
+  Branch strategy: feature → dev → main (staging → prod)
+================================================================================
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  OVERVIEW
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Branch flow:
+  feature/* → dev → main
+
+Environment mapping:
+  dev  branch → staging environment on Render (blackjack-server-staging,
+                                                blackjack-client-staging)
+  main branch → production environment on Render (blackjack-server,
+                                                   blackjack-client)
+
+Pull request flow:
+  feature/* → dev    opens a PR → deploy preview spun up automatically
+  dev       → main   opens a PR → staging smoke tests must pass before merge
+
+Pipeline gates (nothing deploys if these fail):
+  1. ESLint must pass
+  2. Jest tests must pass
+  3. Coverage must meet threshold
+  4. Smoke tests must pass post-deploy (staging and prod)
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  PHASE 1 — RENDER ENVIRONMENT SETUP
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+STEP 1 — Create Staging Services on Render
+--------------------------------------------
+Goal: Mirror your existing production services with a staging set tied to
+      the dev branch.
+
+Tasks:
+  - In the Render dashboard, create two new services:
+
+    Service 1: blackjack-server-staging (Web Service)
+      Root Directory:   server
+      Branch:           dev
+      Build Command:    npm install
+      Start Command:    npm start
+      Environment Vars:
+        DECKS                 = 6
+        RESHUFFLE_THRESHOLD   = 0.75
+        NODE_ENV              = staging
+
+    Service 2: blackjack-client-staging (Static Site)
+      Root Directory:   client
+      Branch:           dev
+      Build Command:    npm install && npm run build
+      Publish Dir:      dist
+      Environment Vars:
+        VITE_WS_URL   = wss://blackjack-server-staging.onrender.com
+        NODE_ENV      = staging
+
+  - Auto-deploy should be DISABLED on both staging services — GitHub Actions
+    will trigger deploys manually via deploy hooks (set up in Step 2)
+  - Disable auto-deploy on your existing PRODUCTION services too for the
+    same reason — Actions will control all deploys going forward
+
+  Staging URLs will be something like:
+    https://blackjack-server-staging.onrender.com
+    https://blackjack-client-staging.onrender.com
+
+
+STEP 2 — Collect Render Deploy Hooks
+--------------------------------------
+Goal: Get the webhook URLs that GitHub Actions will call to trigger deploys.
+
+Tasks:
+  - For each of your four Render services (server-staging, client-staging,
+    server-prod, client-prod):
+      Go to the service → Settings → Deploy Hook → Create Deploy Hook
+      Copy the generated URL — it looks like:
+        https://api.render.com/deploy/srv-xxxx?key=yyyy
+
+  - Store all four hooks as GitHub Actions secrets (added in Step 3):
+      RENDER_DEPLOY_HOOK_SERVER_STAGING
+      RENDER_DEPLOY_HOOK_CLIENT_STAGING
+      RENDER_DEPLOY_HOOK_SERVER_PROD
+      RENDER_DEPLOY_HOOK_CLIENT_PROD
+
+
+STEP 3 — Add GitHub Secrets
+------------------------------
+Goal: Store all sensitive values that GitHub Actions workflows will need.
+
+In your GitHub repo → Settings → Secrets and variables → Actions → New secret:
+
+  RENDER_DEPLOY_HOOK_SERVER_STAGING   (from Step 2)
+  RENDER_DEPLOY_HOOK_CLIENT_STAGING   (from Step 2)
+  RENDER_DEPLOY_HOOK_SERVER_PROD      (from Step 2)
+  RENDER_DEPLOY_HOOK_CLIENT_PROD      (from Step 2)
+  STAGING_WS_URL                      wss://blackjack-server-staging.onrender.com
+  PROD_WS_URL                         wss://blackjack-server.onrender.com
+  STAGING_CLIENT_URL                  https://blackjack-client-staging.onrender.com
+  PROD_CLIENT_URL                     https://blackjack-client.onrender.com
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  PHASE 2 — HEALTH CHECK ENDPOINT
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+STEP 4 — Add /health Endpoint to Express Server
+-------------------------------------------------
+Goal: Give the CI pipeline and Render a reliable way to verify the server
+      is alive and the WebSocket server is initialized.
+
+Tasks:
+  - Add a GET /health route to your Express server:
+
+      app.get('/health', (req, res) => {
+        res.json({
+          status:      'ok',
+          environment: process.env.NODE_ENV || 'development',
+          uptime:      process.uptime(),
+          timestamp:   new Date().toISOString(),
+          websocket:   wss.clients ? 'initialized' : 'not ready',
+          shoe: {
+            totalCards:     shoe.totalCards(),
+            cardsRemaining: shoe.cardsRemaining()
+          }
+        });
+      });
+
+  - The endpoint should return HTTP 200 when healthy.
+  - Add a simple error handler: if anything throws, return HTTP 503 with
+    { status: 'error', message: err.message }
+
+  - Configure the health check in Render:
+      For each Web Service → Settings → Health Check Path → set to /health
+      Render will ping this before marking a deploy as successful and routing
+      traffic to it. If /health returns non-200, the deploy is rolled back.
+
+Jest tests to write:
+  - GET /health returns 200 with correct shape
+  - Response includes status: "ok"
+  - Response includes websocket: "initialized" after server starts
+  - Response includes valid shoe info
+
+Verify: curl https://blackjack-server-staging.onrender.com/health
+        Should return JSON with status: "ok".
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  PHASE 3 — GITHUB ACTIONS WORKFLOWS
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+All workflow files live in: .github/workflows/
+
+STEP 5 — PR Validation Workflow (ci.yml)
+------------------------------------------
+Goal: Run on every pull request (feature → dev, dev → main). Nothing deploys.
+      This is the quality gate — PR cannot merge if this fails.
+
+File: .github/workflows/ci.yml
+Triggers: pull_request targeting dev or main
+
+Jobs (run in sequence):
+
+  JOB 1: lint
+    - Checkout code
+    - Setup Node 20
+    - npm install (root, server, client)
+    - Run ESLint on server/src and client/src
+    - Fail immediately if any lint errors
+
+  JOB 2: test (needs: lint)
+    - Checkout code
+    - Setup Node 20
+    - npm install
+    - Run Jest with --coverage for server
+    - Run Jest with --coverage for client
+    - Enforce coverage thresholds:
+        server: 75% lines, functions, branches
+        client: 70% lines, functions, branches
+    - Upload coverage reports as workflow artifacts (viewable in Actions UI)
+    - Fail if thresholds not met
+
+  JOB 3: build-check (needs: test)
+    - Checkout code
+    - Setup Node 20
+    - npm install in /client
+    - Run npm run build in /client
+    - Confirm dist/ directory exists and is non-empty
+    - This catches build errors that tests would not catch
+
+Workflow file structure:
+  name: CI — Lint, Test, Build Check
+  on:
+    pull_request:
+      branches: [dev, main]
+  jobs:
+    lint: ...
+    test:
+      needs: lint
+      ...
+    build-check:
+      needs: test
+      ...
+
+
+STEP 6 — Staging Deploy Workflow (deploy-staging.yml)
+-------------------------------------------------------
+Goal: Run when a PR is merged into dev. Deploys to staging, then runs
+      smoke tests to verify the live environment is healthy.
+
+File: .github/workflows/deploy-staging.yml
+Triggers: push to dev branch (i.e. PR merged into dev)
+
+Jobs (run in sequence):
+
+  JOB 1: deploy-staging-server
+    - curl the RENDER_DEPLOY_HOOK_SERVER_STAGING webhook URL
+    - Poll GET /health on staging server every 15 seconds for up to 5 minutes
+    - Fail the job if /health does not return 200 within the timeout
+    - This replaces Render's built-in deploy notification with an explicit
+      gate that blocks the next job
+
+  JOB 2: deploy-staging-client (needs: deploy-staging-server)
+    - curl the RENDER_DEPLOY_HOOK_CLIENT_STAGING webhook URL
+    - Poll the staging client URL every 15 seconds for up to 3 minutes
+    - Confirm the page returns HTTP 200
+    - Fail if not reachable within timeout
+
+  JOB 3: smoke-tests (needs: deploy-staging-client)
+    - Checkout code
+    - Setup Node 20
+    - npm install in /server (smoke test script lives here)
+    - Run smoke test script against staging (see Step 8 for smoke test detail)
+    - Fail if any smoke test fails
+    - On failure: post a comment on the triggering PR (if traceable) noting
+      which smoke test failed
+
+  On overall workflow failure: send a GitHub Actions notification (built-in)
+  so the team knows staging is broken before it reaches prod.
+
+
+STEP 7 — Production Deploy Workflow (deploy-prod.yml)
+-------------------------------------------------------
+Goal: Run when a PR is merged into main. Deploys to production only after
+      all checks pass.
+
+File: .github/workflows/deploy-prod.yml
+Triggers: push to main branch (i.e. PR merged into main)
+
+Jobs (run in sequence — mirrors staging deploy but targets prod services):
+
+  JOB 1: deploy-prod-server
+    - curl RENDER_DEPLOY_HOOK_SERVER_PROD
+    - Poll GET /health on prod server every 15 seconds for up to 5 minutes
+    - Fail if not healthy within timeout
+
+  JOB 2: deploy-prod-client (needs: deploy-prod-server)
+    - curl RENDER_DEPLOY_HOOK_CLIENT_PROD
+    - Poll prod client URL every 15 seconds for up to 3 minutes
+    - Fail if not reachable
+
+  JOB 3: smoke-tests (needs: deploy-prod-client)
+    - Run same smoke test script against prod URLs
+    - Fail if any test fails
+
+  JOB 4: tag-release (needs: smoke-tests)
+    - Automatically create a git tag on the commit: v-YYYY-MM-DD-HH-MM
+    - Push the tag to GitHub
+    - This gives you a clear history of every production deploy with a
+      timestamp, viewable under GitHub → Releases
+
+
+STEP 8 — Smoke Test Script
+-----------------------------
+Goal: A lightweight post-deploy script that confirms the live server is
+      actually functioning, not just returning 200 on /health.
+
+File: /server/scripts/smoke-test.js
+Run via: node scripts/smoke-test.js --env staging|prod
+
+Tests to implement (in order):
+
+  TEST 1: Health check
+    - GET /health → expect 200, status: "ok"
+
+  TEST 2: WebSocket connection
+    - Open a WebSocket connection to the server
+    - Expect connection to open within 10 seconds
+    - Expect no immediate error or close event
+
+  TEST 3: JOIN round trip
+    - Send: { type: "ACTION", event: "JOIN", payload: { name: "SmokeTest" } }
+    - Expect: JOINED event received within 5 seconds
+    - Expect payload to contain name, seat, and shoeInfo
+
+  TEST 4: GAME_STATE received
+    - After JOIN, expect a GAME_STATE event within 5 seconds
+    - Expect payload to contain dealer and player hands
+
+  TEST 5: Clean disconnect
+    - Close the WebSocket connection
+    - Confirm no unhandled errors thrown server-side (check /health again
+      after disconnect — server should still return 200)
+
+  Script exits with code 0 on all tests passing, code 1 on any failure.
+  Failure output includes which test failed and what was received vs expected.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  PHASE 4 — DEPLOY PREVIEWS
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+STEP 9 — Deploy Previews for Pull Requests
+--------------------------------------------
+Goal: Every PR from a feature branch to dev automatically gets its own
+      temporary environment so reviewers can test the feature live.
+
+Tasks:
+  - In Render dashboard → your blackjack-client-staging Static Site →
+    Settings → Preview Deployments → Enable
+    Render will automatically build a temporary static site for each PR
+    and post the URL as a comment on the GitHub PR.
+
+  - For the server-side preview: Render's free tier does not automatically
+    spin up a preview Web Service per PR (that requires a paid plan).
+    Workaround: feature branch PRs share the staging server. This is
+    acceptable because the server is stateless between rounds and the
+    smoke tests run against staging explicitly.
+
+  - Add a GitHub Actions job to the ci.yml workflow that posts the staging
+    server URL as a PR comment so reviewers know where to point the preview
+    client:
+
+    JOB: post-preview-comment (needs: build-check, on PR only)
+      - Use the GitHub Actions github-script action
+      - Post a comment on the PR:
+          "Preview client will be available at: <Render preview URL>
+           Preview uses the staging server: <STAGING_WS_URL>
+           CI checks: Lint ✓  Tests ✓  Build ✓"
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  PHASE 5 — DEPENDABOT
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+STEP 10 — Dependabot Configuration
+-------------------------------------
+Goal: GitHub automatically opens PRs when npm dependencies have updates or
+      known security vulnerabilities. These PRs go through the full CI
+      pipeline like any other feature PR.
+
+File: .github/dependabot.yml
+
+Configuration:
+  version: 2
+  updates:
+    - package-ecosystem: npm
+      directory: /server
+      schedule:
+        interval: weekly
+        day: monday
+        time: "09:00"
+      open-pull-requests-limit: 5
+      target-branch: dev
+      labels:
+        - dependencies
+        - server
+
+    - package-ecosystem: npm
+      directory: /client
+      schedule:
+        interval: weekly
+        day: monday
+        time: "09:00"
+      open-pull-requests-limit: 5
+      target-branch: dev
+      labels:
+        - dependencies
+        - client
+
+    - package-ecosystem: github-actions
+      directory: /
+      schedule:
+        interval: monthly
+      target-branch: dev
+      labels:
+        - dependencies
+        - github-actions
+
+Notes:
+  - All Dependabot PRs target dev, not main — they go through staging first
+  - The open-pull-requests-limit prevents Dependabot flooding your PR list
+  - Security alerts (critical/high CVEs) open PRs immediately regardless
+    of schedule
+  - Dependabot PRs will automatically run the full ci.yml pipeline
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  IMPLEMENTATION ORDER — SUMMARY
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  Phase 1 — Render setup
+    Step 1   Create staging services on Render
+    Step 2   Collect deploy hook URLs from all four services
+    Step 3   Add all secrets to GitHub Actions
+
+  Phase 2 — Health check
+    Step 4   Add /health endpoint to Express + configure in Render
+             Verify: curl staging /health returns 200
+
+  Phase 3 — GitHub Actions workflows
+    Step 5   ci.yml — lint, test, coverage, build check (runs on every PR)
+    Step 6   deploy-staging.yml — deploys to staging + smoke tests on dev merge
+    Step 7   deploy-prod.yml — deploys to prod + smoke tests + release tag on main merge
+    Step 8   smoke-test.js — 5-test WebSocket validation script
+
+  Phase 4 — Deploy previews
+    Step 9   Enable Render preview deployments + PR comment job in ci.yml
+
+  Phase 5 — Dependabot
+    Step 10  .github/dependabot.yml — weekly dependency updates targeting dev
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  FULL PIPELINE FLOW (end to end)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  Developer workflow:
+  1. Cut a feature branch from dev:  git checkout -b feature/my-feature
+  2. Write code and push to GitHub
+  3. Open PR: feature/my-feature → dev
+       → ci.yml runs: lint → test + coverage → build check
+       → Render spins up a deploy preview for the client
+       → Actions posts preview URL as a PR comment
+  4. Reviewer tests the feature at the preview URL
+  5. PR is approved and merged into dev
+       → deploy-staging.yml runs:
+           deploy server → poll /health → deploy client → poll client →
+           run smoke tests against staging
+       → If smoke tests pass: staging is live and verified
+       → If smoke tests fail: pipeline fails, dev branch is flagged,
+         prod is NOT affected
+  6. Open PR: dev → main
+       → ci.yml runs again (full lint + test + build check)
+       → Reviewer confirms staging is healthy before approving
+  7. PR is approved and merged into main
+       → deploy-prod.yml runs:
+           deploy server → poll /health → deploy client → poll client →
+           run smoke tests against prod →
+           create and push git release tag
+       → Production is live and tagged
+
+  Dependabot flow:
+  - Every Monday: Dependabot opens PRs for outdated packages targeting dev
+  - Each PR runs full ci.yml automatically
+  - You review, approve, and merge → flows through staging → prod as normal
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  KEY DESIGN DECISIONS
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  1. Auto-deploy is disabled on all Render services.
+     GitHub Actions controls every deploy via webhook. This prevents Render
+     from deploying broken code if a push bypasses the pipeline.
+
+  2. Smoke tests run post-deploy, not pre-deploy.
+     Pre-deploy tests (lint, unit tests) run in CI. Smoke tests verify the
+     live environment after deploy. These are complementary, not duplicates.
+
+  3. Production is never deployed directly from a feature branch.
+     The only path to prod is: feature → dev (staging verified) → main.
+     This ensures every production deploy has been tested in staging first.
+
+  4. The smoke test script is environment-agnostic.
+     It accepts --env staging|prod and reads URLs from environment variables.
+     The same script runs in both deploy workflows with different secrets.
+
+  5. Dependabot targets dev, not main.
+     Dependency updates go through the full staging verification before
+     reaching production. A bad dependency update cannot go directly to prod.
+
+  6. Release tags are created automatically on successful prod deploys.
+     This gives you a clear, auditable history of every production release
+     without any manual tagging step.
+
+================================================================================

@@ -1,0 +1,56 @@
+AFTER SWITCH, HARD TOTALS
+
+5-8, H 2-A
+9, H 2-5, D 6, H 7-A
+10, D 2-8, H 9-A
+11, D 2-9, H 10-A
+12, H 2-4, S 5-6, H 7-A
+13. H 2, S 3-6, H 7-A
+14-16, S 2-6, H 7-A
+17-21, S 2-A
+
+
+AFTER SWITCH, SOFT TOTALS
+13-15, H 2-A
+16, H 2-5, D 6, H 7-A
+17, H 2-4, D 5-6, H 7-A
+18, S 2-4, DS 5-6, S 7-8, H 9-A
+19-21, S 2-A
+
+AFTER SWITCH, PAIRS
+2s, H 2-4, P 5-7, H 8-A
+3s, H 2-4, P 5-7, H 8-A
+4s, H 2-A
+5s, D 2-8, H 9-A
+6s, H 2-3, P 4-6, H 7-A
+7s, S 2, P 3-7, H 8-A
+8s, P 2-9, H 10-A
+9s, S 2-3, P 4-6, S 7, P 8-9, S 10-A
+10s, S 2-A
+As, P 2-A
+
+
+ADVANCED SWITCH STRATEGY
+<hand(s)>, <up card range> <value>, ...
+21, 2-A 3
+20 or soft 20, 2-6 2, 7 3, 8 3, 9 3, 10-A 2
+19 or soft 19, 2-6 1, 7 3, 8 3, 9 2, 10-A 1
+18 or soft 18, 2-6 1, 7 2, 8 2, 9 1, 10-A 1
+12-17, 2-A 0
+11, 2-A 2
+10, 2-A 2
+9, 2-A 1
+8, 2-A 1
+4-7, 2-A 1
+soft 13, 2-A 1
+soft 14, 2-A 1
+soft 15, 2-A 1
+soft 16, 2-A 1
+soft 17, 2-A 1
+pair aces, 2-A 2
+pair 9s, 2-7 1, 8 2, 9-A 1
+pair 8s, 2-4 0, 5-6 1, 7 2, 8 1, 9-A 0
+pair 7s, 2-4 0, 5-6 1, 7-A 0
+pair 6s, 2-3 0, 4-6 1, 7-A 0
+pair 3s, 2-A 1
+pair 2s, 2-A 1 
