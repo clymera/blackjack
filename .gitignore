@@ -12,10 +12,3 @@ coverage/
 # macOS metadata
 .DS_Store
 
-# Local planning / scratch files (not part of the project)
-dashboard-plan.txt
-render-deployment-guide.txt
-down-under-blackjack-plan.txt
-implement_down_under.md
-implement_plan.md
-project-summary.md
