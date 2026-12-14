@@ -159,11 +159,19 @@ describe('WebSocketServer — message validation', () => {
     // problem scoped to one message.
     const original = wss._handleSitOut;
     wss._handleSitOut = () => { throw new Error('boom'); };
+    // The server logs the caught error; silence it (the failure is expected)
+    // and assert on it instead of polluting test output with a stack trace.
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
     try {
       action(client, 'SIT_OUT');
       const msg = await nextMsg(client);
       expect(msg.event).toBe('ERROR');
+      expect(errorSpy).toHaveBeenCalledWith(
+        'Error handling "SIT_OUT":',
+        expect.objectContaining({ message: 'boom' }),
+      );
     } finally {
+      errorSpy.mockRestore();
       wss._handleSitOut = original;
     }
 
