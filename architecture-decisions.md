@@ -53,9 +53,10 @@ A record of the major technical decisions for this project, who made them, and w
 
 ## ADR-05: Express alongside the WebSocket server
 
-- **Status:** Accepted
+- **Status:** Superseded
 - **Decided by:** Project owner (chosen from the stack options)
 - **Rationale:** Provides HTTP endpoints (`/health`, `/metrics`) and a standard place for future REST routes.
+- **Outcome:** Node's built-in `http` module was enough for `/health` and `/metrics`, so Express was never added.
 
 ## ADR-06: SOLID principles and object-oriented design
 
