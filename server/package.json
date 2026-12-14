@@ -30,7 +30,7 @@
     "jest": "^30.5.2"
   },
   "dependencies": {
-    "better-sqlite3": "^12.11.1",
-    "ws": "^8.22.0"
+    "better-sqlite3": "^13.2.0",
+    "ws": "^8.23.2"
   }
 }
