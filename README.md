@@ -64,12 +64,12 @@ If you are a blackjack expert, you may notice that the variants have been slight
 │   └── src/
 │       ├── domain/      Core game logic (Card, Shoe, Hand, Table, variants, advisors)
 │       ├── metrics/     MetricsStore (SQLite) + MetricsCollector
-│       └── __tests__/   53 test files
+│       └── __tests__/   Jest tests
 └── client/
     └── src/
         ├── components/  React components
         ├── hooks/       useWebSocket, useGameState, useDashboardMetrics, useIsMobile
-        └── __tests__/   49 test files
+        └── __tests__/   Jest + React Testing Library tests
 ```
 
 ---
@@ -152,8 +152,6 @@ The smoke test script (`server/scripts/smoke-test.js`) runs against the live env
 ---
 
 ## Testing
-
-**102 test files** — 53 server, 49 client.
 
 Server tests cover domain logic (Card, Shoe, Hand, Dealer, GameRound, BettingService), all variants and their strategy advisors, multiplayer turn order and inactivity, WebSocket integration flows, metrics collection, and the health/metrics endpoints. Integration tests use real WebSocket connections, not mocks.
 
