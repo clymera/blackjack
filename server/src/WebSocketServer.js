@@ -1103,8 +1103,6 @@ class WebSocketServer {
     }
   }
 
-  // ── seat hold ─────────────────────────────────────────────────────────────────
-
   // ── serialization & broadcast ─────────────────────────────────────────────────
 
   _buildTableStatus() {

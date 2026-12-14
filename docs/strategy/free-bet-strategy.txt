@@ -1,0 +1,54 @@
+FD = FREE DOUBLE
+FP = FREE SPLIT
+<player hand>, <action> <dealer up card range>, ...
+
+REAL MONEY HAND, HARD TOTALS
+5-8, H 2-A
+9-11, FD 2-A
+12, H 2-4, S 5-6, H 7-A
+13, H 2, S 3-6, H 7-A
+14, S 2-6, H 7-A
+15, S 2-6, H 7-A
+16, S 2-6, H 7-A
+17, S 2-A 
+18, S 2-A
+
+
+REAL MONEY HAND, SOFT TOTALS
+12-15, H 2-A
+16, H 2-5, D 6, H 7-A
+17, H 2-4, D 5-6, H 7-A
+18, S 2-4, D 5-6, S 7-8, H 9-A
+19-21, S 2-A
+
+FREE HAND, HARD TOTALS
+4-8, H 2-A
+9-11, FD 2-A
+12, H 2-4, S 5-6, H 7-A
+13, H 2, S 3-6, H 7-A
+14, H 2, S 3-6, H 7-A
+15-16, S 2-6, H 7-A
+17, S 2-6, H 7-9, S 10, H A
+18-21, S 2-A
+
+
+FREE HAND, SOFT TOTALS
+12-15, H 2-A
+16, H 2-5, D 6, H 7-A
+17, H 2-4, D 5-6, H 7-A
+18, H 2-3, D 4-6, S 7, H 8-A
+19, S 2-4, D 5-6, S 7-A
+20, S 2-5, D 6, S 7-A
+21, S 2-A
+
+SPLITS
+2s, FP 2-A
+3s, FP 2-A
+4s, FP 2-A
+5s, FD 2-A
+6s, FP 2-A
+7s, FP 2-A
+8s, FP 2-A
+9s, FP 2-A
+10s, S 2-A
+As, FP 2-A

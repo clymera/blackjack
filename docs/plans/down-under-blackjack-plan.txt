@@ -1,0 +1,389 @@
+NOTE: This is the original plan written before implementation. The built system
+may differ in details. See README.md and the source code for the current state.
+--------------------------------------------------------------------------------
+
+================================================================================
+  DOWN UNDER BLACKJACK (EXCALIBUR) — FEATURE ADDITION PLAN
+  Adding to existing: JavaScript · Express · React · WebSockets · Jest
+  Principles: SOLID · OOP — extend via IGameVariant, never modify core
+================================================================================
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  EXCALIBUR RULE NOTE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+This plan implements the Excalibur casino version of Down Under Blackjack.
+The push-22 rule is simple and absolute:
+
+  ALL non-busted and non-blackjack player hands push against a dealer total of 22.
+  No exceptions. 
+
+This differs from some other casino versions (e.g. Barona) where blackjack,
+21, and two-10 hands still win against dealer 22. The Excalibur rule is
+simpler to implement and favors the house slightly more.
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  FULL RULES REFERENCE
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+Differences from StandardVariant (all other standard rules apply):
+
+  1.  4 to 6 standard decks (use existing shoe configuration)
+
+  2.  Card color tier system (server-side only, never exposed to client):
+        Blue  → ranks 2–5   (hole card reported as "small")
+        Red   → ranks 6–9   (hole card reported as "medium")
+        Gold  → ranks 10–A  (hole card reported as "high")
+
+  3.  Blackjack pays either 1.2:1 or 1.5:1 (configurable; default 1.5:1 = 3:2)
+
+  4.  Dealer peeks for blackjack when upcard is an Ace or any 10-point card
+
+  5.  After peeking, dealer reveals hole card tier: "small", "medium", or "high"
+      (revealed even when dealer does NOT have blackjack)
+
+  6.  Dealer hits soft 17
+
+  7.  Player may re-split any pair EXCEPT aces, up to 4 hands total.
+      Split aces receive one card each; no re-splitting of aces allowed.
+
+  8.  Player may double on any two-card hand, including after a split
+
+  9.  Surrender is NOT allowed
+
+  10. Push-22 rule (Excalibur version — simple and absolute):
+        Dealer 22 → ALL non-busted player hands push, no exceptions.
+        Busted player hands → LOSE (unaffected by push-22)
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  PHASE 1 — CARD COLOR TIER SYSTEM (Domain Layer)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+STEP 1 — Extend Card with Color Tier
+--------------------------------------
+Goal: Add the color tier property to the Card domain model without breaking
+      anything in StandardVariant or DoubleDownMadness.
+
+Tasks:
+  - Add a colorTier property to the Card class:
+      getColorTier() → "blue" | "red" | "gold"
+      Derived from rank:
+        blue  → 2, 3, 4, 5
+        red   → 6, 7, 8, 9
+        gold  → 10, J, Q, K, A
+  - colorTier is a read-only computed property — not stored, always derived
+    from rank — so no existing Card construction is affected
+  - Add a static helper CardColorTier.fromRank(rank) for use in the advisor
+    and variant logic
+
+Jest tests to write:
+  - Card.getColorTier() returns correct tier for all 13 ranks
+  - Edge cases: Ace → "gold", 10 → "gold", 9 → "red", 5 → "blue"
+  - Existing Card tests still pass (no regression)
+
+Verify: Run full test suite. Zero regressions. New tests pass.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  PHASE 2 — VARIANT CORE LOGIC (Server)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+STEP 2 — DownUnderVariant Class
+---------------------------------
+Goal: Implement the IGameVariant for Down Under Blackjack, covering the
+      modified rule set and peek/reveal flow.
+
+Tasks:
+  - Create DownUnderVariant implementing IGameVariant:
+      name: "down-under"
+      description: "Down Under Blackjack (Excalibur)"
+      modifyRuleSet(base) → override:
+        dealerHitsSoft17:   true
+        surrenderAllowed:   false
+        resplitLimit:       4  (aces: 1 card each, no resplit)
+        doubleAfterSplit:   true
+        blackjackPayout:    1.5  (configurable: 1.2 or 1.5)
+        push22Rule:         "excalibur"
+
+  - Implement peek logic in DownUnderVariant:
+      shouldPeek(dealerUpCard) → true if upcard is Ace or 10-point card
+      getHoleCardTier(holeCard) → returns "small" | "medium" | "high"
+        using holeCard.getColorTier():
+          "blue"  → "small"
+          "red"   → "medium"
+          "gold"  → "high"
+
+  - Implement the Excalibur push-22 outcome resolution:
+      resolveDealerBust22(playerHand) → "push"
+        All non-busted hands return "push". No exceptions.
+        (Busted hands are never passed to this method — GameRound
+        only calls it for standing players.)
+
+  - Register "down-under" in VariantRegistry
+
+Jest tests to write:
+  - shouldPeek: true for Ace upcard, true for King upcard, false for 7 upcard
+  - getHoleCardTier: correct mapping for rank 2 (small), 6 (medium), 10 (high),
+    Ace (high), 5 (small), 9 (medium)
+  - resolveDealerBust22:
+      natural blackjack → "push"
+      21 with 3 cards   → "push"
+      K + Q (two 10s)   → "push"
+      hard 19           → "push"
+      soft 18           → "push"
+      hard 17           → "push"
+      (all non-busted hands return "push" — confirm no exceptions exist)
+  - VariantRegistry returns DownUnderVariant for "down-under"
+
+Verify: All tests pass. Run full suite to confirm no regression.
+
+
+STEP 3 — Peek & Tier Reveal in GameRound
+------------------------------------------
+Goal: Wire the peek and hole card tier reveal into the round lifecycle,
+      triggered only when DownUnderVariant is active.
+
+Tasks:
+  - After initial deal, GameRound calls variant.shouldPeek(dealerUpCard):
+      If true:
+        1. Check hole card for blackjack
+        2. If dealer has blackjack → end round immediately (existing behavior)
+        3. If no blackjack → call variant.getHoleCardTier(holeCard)
+           Store tier on GameRound as holeCardTier: "small"|"medium"|"high"|null
+           (null when variant does not use this feature)
+        4. Broadcast GAME_STATE with holeCardTier included in dealer info
+      If false: holeCardTier remains null, no change to flow
+
+  - The holeCard itself remains hidden in GAME_STATE (hidden: true).
+    Only the tier is revealed. The card value is never sent until dealer reveals.
+
+  - On dealer bust with score exactly 22:
+      All standing player hands resolve as "push" via variant.resolveDealerBust22()
+      Busted player hands remain "lose" — they are not passed to resolveDealerBust22()
+  - On dealer bust with score 23 or higher:
+      Standard bust behavior — all standing hands win as normal
+
+New GAME_STATE payload field (added only for down-under variant):
+  dealer: {
+    upCard: { ... },
+    holeCard: { hidden: true },
+    holeCardTier: "small" | "medium" | "high" | null
+  }
+
+Jest tests to write:
+  - After deal with DownUnderVariant + 10-point upcard: holeCardTier is set
+    in game state, holeCard still hidden
+  - After deal with StandardVariant: holeCardTier is null
+  - Dealer bust exactly 22: all standing hands push, busted hands lose
+  - Dealer bust 23: all standing hands win (standard bust, push-22 does not apply)
+  - Dealer bust 22 with mixed standing/busted players: correct outcome per player
+
+Verify: Start a Down Under game via wscat; after deal, confirm GAME_STATE
+        contains holeCardTier. Force a dealer-22 scenario and confirm all
+        standing hands push.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  PHASE 3 — STRATEGY ADVISOR
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+STEP 4 — DownUnderStrategyAdvisor
+------------------------------------
+Goal: Implement IStrategyAdvisor with three separate strategy lookup tables —
+      one per hole card tier — since optimal play differs based on whether the
+      hole card is small, medium, or high.
+
+Tasks:
+  - Create DownUnderStrategyAdvisor implementing IStrategyAdvisor:
+      constructor accepts holeCardTier: "small" | "medium" | "high"
+      getRecommendation(playerHand, dealerUpCard) → "hit"|"stand"|"double"|"split"
+
+  - Implement three complete lookup tables (hard totals, soft totals, pairs)
+    for each tier, sourced from the Wizard of Odds strategy charts:
+      Strategy chart images (attach to Claude Code session for table extraction):
+        Small:  https://wizardofodds.com/games/down-under-blackjack/down-under-bj-small.png
+        Medium: https://wizardofodds.com/games/down-under-blackjack/down-under-bj-medium.png
+        High:   https://wizardofodds.com/games/down-under-blackjack/down-under-bj-high.png
+        Key:    https://wizardofodds.com/games/down-under-blackjack/down-under-bj-key.png
+
+  - Note: The published strategy charts are based on the Barona push-22 rules
+    (where blackjack/21/two-10s win against dealer 22). For the Excalibur
+    version (all hands push), the strategy difference is minor but the tables
+    should still be used as the best available approximation. Deviations would
+    primarily affect borderline stand/hit decisions near 21.
+
+  - DownUnderVariant.getAdvisor(holeCardTier) → returns the correct advisor
+    instance for the current tier
+
+  - GameRound uses variant.getAdvisor(holeCardTier) to resolve HINT_REQUEST;
+    the advisor is re-selected each round after the tier is known
+
+  NOTE: The strategy tables are images on the source page. When starting this
+  step in Claude Code, download or attach the four image URLs above so Claude
+  can read the cell values and build the lookup tables accurately.
+
+Jest tests to write:
+  - Spot-check 10+ known decisions per tier (small/medium/high) against the
+    published charts
+  - Advisor returns different recommendations for the same hand depending
+    on holeCardTier (validates that the three tables are distinct)
+  - getAdvisor("small") returns a DownUnderStrategyAdvisor configured for
+    the small table
+  - HINT_REQUEST during a Down Under round returns advice matching the
+    current holeCardTier
+
+Verify: Play a Down Under round; request a hint; confirm the recommendation
+        reflects the correct tier strategy.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  PHASE 4 — CLIENT UI
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+STEP 5 — Hole Card Tier Display
+----------------------------------
+Goal: Surface the hole card tier reveal in the UI so all players can see
+      whether the dealer's hidden card is small, medium, or high.
+
+Tasks:
+  - Extend DealerArea component:
+      When holeCardTier is present in game state, show a HoleCardTierBadge
+      alongside the face-down hole card:
+        "small"  → badge labeled "Small (2–5)"  in blue
+        "medium" → badge labeled "Medium (6–9)" in red/orange
+        "high"   → badge labeled "High (10–A)"  in gold
+      The badge appears immediately after the initial deal (once the server
+      broadcasts holeCardTier); it stays visible for the entire round
+  - HoleCardTierBadge is only rendered when holeCardTier !== null
+    (does not appear in StandardVariant or DoubleDownMadness rounds)
+  - Add a brief animated reveal effect when the badge first appears
+    (e.g. fade-in) to draw player attention
+
+  - Update FeedbackPanel:
+      Post-hand feedback now states which tier was active, so players can
+      understand why the strategy recommendation differed from standard play
+      e.g. "Hole card was High (10–A) — strategy adjusted accordingly"
+
+Jest/React Testing Library tests to write:
+  - HoleCardTierBadge renders with correct label and color for each tier
+  - HoleCardTierBadge does not render when holeCardTier is null
+  - DealerArea with holeCardTier="high" shows gold badge next to hidden card
+  - FeedbackPanel includes tier context string when variant is "down-under"
+
+Verify: Play a Down Under round in browser; confirm tier badge appears after
+        deal with correct color and label; confirm it is absent in a
+        Standard round.
+
+
+STEP 6 — Variant Rules Summary in UI
+---------------------------------------
+Goal: Ensure players understand the Down Under Excalibur rules before and
+      during play.
+
+Tasks:
+  - Extend the variant rules tooltip (GameTable header) for "down-under":
+      Display the following rule summary:
+        "Dealer reveals if hole card is Small (2–5), Medium (6–9), or High (10–A).
+         If the dealer draws to 22, all standing hands push."
+  - In the ROUND_RESULT display, when dealer busted with exactly 22:
+      Show a contextual note: "Dealer drew 22 — all standing hands push
+      (Down Under Excalibur rules)"
+  - Lobby/TableCard: show "Down Under Blackjack (Excalibur)" as the variant
+    label with a short description tooltip
+
+Jest/React Testing Library tests to write:
+  - Rules tooltip renders the push-22 text for "down-under" variant
+  - ROUND_RESULT shows push-22 note when dealer busted with exactly 22
+  - ROUND_RESULT does NOT show push-22 note when dealer busted with 23+
+
+Verify: Create a Down Under table in the lobby; confirm tooltip shows correct
+        rules; play to a dealer-22 bust; confirm result note appears.
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  IMPLEMENTATION ORDER — SUMMARY
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  Phase 1 — Domain layer
+    Step 1   Extend Card with getColorTier() + Jest tests
+
+  Phase 2 — Variant logic (server)
+    Step 2   DownUnderVariant: rule set, peek logic, push-22 resolution
+    Step 3   Wire peek & tier reveal into GameRound lifecycle
+
+  Phase 3 — Strategy advisor
+    Step 4   DownUnderStrategyAdvisor: three lookup tables (small/medium/high)
+             NOTE: Attach strategy chart images to Claude Code session for
+             this step so the tables can be extracted from the images.
+
+  Phase 4 — Client UI
+    Step 5   HoleCardTierBadge + DealerArea + FeedbackPanel updates
+    Step 6   Variant rules summary tooltip + push-22 result messaging
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  KEY DESIGN DECISIONS
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  1. colorTier is computed from rank, never stored.
+     Card is unchanged as a data structure. getColorTier() is a pure
+     derived property. No existing code needs updating.
+
+  2. holeCardTier is stored on GameRound, not on Card or Dealer.
+     The tier is a round-level fact (it was revealed during this round),
+     not a permanent property of the card itself. This keeps Card clean.
+
+  3. The hole card value is never sent to clients until dealer reveal.
+     Only the tier string ("small"/"medium"/"high") is broadcast.
+     This correctly models what players know in the real game.
+
+  4. resolveDealerBust22 lives on DownUnderVariant, not on GameRound.
+     GameRound calls variant.resolveDealerBust22(hand) per player.
+     For the Excalibur version this always returns "push" — but the
+     method still belongs on the variant so the pattern stays consistent
+     with IGameVariant and future variants can override it differently.
+
+  5. Dealer bust 22 vs 23+ are handled distinctly in GameRound.
+     Only an exact 22 triggers the push-22 path. Dealer 23, 24, etc.
+     follow standard bust logic (all standing hands win).
+
+  6. Three separate advisor instances, not one advisor with a tier parameter.
+     DownUnderVariant.getAdvisor(tier) returns a pre-constructed advisor
+     for the given tier. This keeps each lookup table isolated and testable
+     independently.
+
+  7. StandardVariant and DoubleDownMadness are completely untouched.
+     All new logic is contained within:
+       - Card.getColorTier()          (additive, no behavior change)
+       - DownUnderVariant             (new class)
+       - DownUnderStrategyAdvisor     (new class)
+       - GameRound peek hook          (guarded by variant.shouldPeek())
+       - DealerArea / HoleCardTierBadge (new/extended components)
+
+
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+  STRATEGY CHART IMAGE URLS (for Claude Code session)
+━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+  When starting Step 4, attach or reference these images so Claude Code
+  can extract the full lookup table values:
+
+  Small hole card strategy:
+    https://wizardofodds.com/games/down-under-blackjack/down-under-bj-small.png
+
+  Medium hole card strategy:
+    https://wizardofodds.com/games/down-under-blackjack/down-under-bj-medium.png
+
+  High hole card strategy:
+    https://wizardofodds.com/games/down-under-blackjack/down-under-bj-high.png
+
+  Chart key (action legend):
+    https://wizardofodds.com/games/down-under-blackjack/down-under-bj-key.png
+
+  NOTE: These charts are based on the Barona casino rules where blackjack,
+  21, and two-10 hands win against dealer 22. For the Excalibur version
+  (all hands push), they remain the best available strategy approximation.
+  The difference in optimal play is minor and limited to a small number of
+  borderline decisions near totals of 20–21.
+
+================================================================================

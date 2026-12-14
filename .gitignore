@@ -5,3 +5,10 @@ server/data/*.db
 server/data/*.db-journal
 server/data/*.db-wal
 server/data/*.db-shm
+
+# Test coverage reports
+coverage/
+
+# macOS metadata
+.DS_Store
+

@@ -1,6 +1,6 @@
 # Blackjack
 
-A real-time multiplayer blackjack game built with Node.js and React. Supports up to 6 players at a shared table, 6 game variants, in-game strategy hints, a post-hand decision review, and a live metrics dashboard. Ships with a full CI/CD pipeline — lint, test, deploy to staging, smoke test, deploy to production, and auto-tag a release on every merge to `main`.
+A real-time multiplayer blackjack game built with Node.js and React. Supports up to 6 players at a shared table, 7 game variants, in-game strategy hints, a post-hand decision review, and a live metrics dashboard. Ships with a full CI/CD pipeline — lint, test, deploy to staging, smoke test, deploy to production, and auto-tag a release on every merge to `main`.
 
 **[Play it live](https://blackjack-client-mewz.onrender.com)** _(Render free tier — may take ~30s to wake up)_
 
@@ -112,6 +112,7 @@ Variants are pluggable via the `IGameVariant` interface. Each supplies its own r
 | **Double Down Madness** | Double down allowed on any number of cards, not just the first two |
 | **Down Under** | Dealer's hole card tier (low/medium/high) is revealed before you act |
 | **Zappit** | May discard and redraw a hard 15–18 before the dealer peeks |
+| **Zombie** | Busts vs. dealer 7–A are "boxed" and win back if the dealer busts with 23+; dealer 22 pushes all standing hands |
 
 ---
 
@@ -172,7 +173,7 @@ The application was built incrementally across 7 phases, each with a defined goa
 | **4 — Multiplayer** | Table aggregate root, up to 6 players, seat-order turn management, spectator view, idle seat hold with countdown |
 | **5 — Betting** | Chip balance, buy-in flow, per-hand betting phase, 1:1/3:2/push payouts |
 | **6 — Advanced Actions** | Double down and split (server + client), `canDoubleDown`/`canSplit` flags in game state |
-| **7 — Game Variants + CI/CD + Dashboard** | `IGameVariant` plugin system, 6 game variants, CI/CD pipeline, metrics dashboard with live reconnect indicator |
+| **7 — Game Variants + CI/CD + Dashboard** | `IGameVariant` plugin system, 7 game variants, CI/CD pipeline, metrics dashboard with live reconnect indicator |
 
 ---
 
@@ -224,4 +225,4 @@ node server/src/index.js --decks 4 --reshuffle-threshold 0.6
 
 ---
 
-Deployment is managed via [`render.yaml`](./render.yaml). The CI/CD pipeline plan and all Render setup steps are documented in [`cicd-plan.txt`](./cicd-plan.txt).
+Deployment is managed via [`render.yaml`](./render.yaml). The CI/CD pipeline plan and all Render setup steps are documented in [`docs/plans/cicd-plan.txt`](./docs/plans/cicd-plan.txt).

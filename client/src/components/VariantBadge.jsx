@@ -1,12 +1,4 @@
-const VARIANT_LABELS = {
-  'standard': 'Standard',
-  'double-down-madness': 'Double Down Madness',
-  'down-under': 'Down Under',
-  'free-bet': 'Free Bet',
-  'blackjack-switch': 'Blackjack Switch',
-  'zappit': 'Zappit',
-  'zombie': 'Zombie',
-};
+import { VARIANT_LABELS } from '../utils/variantLabels';
 
 const DDM_RULES = [
   'One card dealt to start',
@@ -74,7 +66,7 @@ const ZOMBIE_RULES = [
 ].join('\n');
 
 const RULE_SUMMARIES = {
-  'standard': 'Standard 6-deck blackjack\nDealer stands on soft 17\nDouble on 9–11\nBlackjack pays 3:2',
+  'standard': 'Standard 6-deck blackjack\nDealer hits soft 17\nDouble on 9–11\nBlackjack pays 3:2',
   'double-down-madness': DDM_RULES,
   'down-under': DOWN_UNDER_RULES,
   'free-bet': FREE_BET_RULES,
