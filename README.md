@@ -80,13 +80,13 @@ The codebase follows **SOLID** object-oriented design throughout.
 
 **Single Responsibility** — Every class owns exactly one concept. `Shoe` manages card supply. `BettingService` handles chip math. `WebSocketServer` handles messaging, round orchestration and timers; card rules, payouts and strategy live in the domain layer.
 
-**Open/Closed** — New game variants are added by implementing `IGameVariant`, never by modifying core classes (`GameRound`, `Shoe`, `Player`). The `VariantRegistry` maps variant names to instances at runtime.
+**Open/Closed** — New game variants are added by implementing `IGameVariant`, never by modifying core classes (`Table`, `Shoe`, `Player`). The `VariantRegistry` maps variant names to instances at runtime.
 
 **Liskov Substitution** — Any `IGameVariant` can replace `StandardVariant`. Any `IStrategyAdvisor` can be swapped into the hint system without breaking anything.
 
 **Interface Segregation** — `IStrategyAdvisor` exposes only `getRecommendation()`. `IGameVariant` exposes only variant-specific hooks. No fat base classes.
 
-**Dependency Inversion** — `GameRound` and `Table` depend on injected abstractions. The `Shoe` is always injected — never instantiated inside game classes. This makes tests deterministic.
+**Dependency Inversion** — `Table` depends on injected abstractions. The `Shoe` is always injected — never instantiated inside game classes. This makes tests deterministic.
 
 ### Key Design Decisions
 
@@ -153,7 +153,7 @@ The smoke test script (`server/scripts/smoke-test.js`) runs against the live env
 
 ## Testing
 
-Server tests cover domain logic (Card, Shoe, Hand, Dealer, GameRound, BettingService), all variants and their strategy advisors, multiplayer turn order and inactivity, WebSocket integration flows, metrics collection, and the health/metrics endpoints. Integration tests use real WebSocket connections, not mocks.
+Server tests cover domain logic (Card, Shoe, Hand, Dealer, BettingService), all variants and their strategy advisors, multiplayer turn order and inactivity, WebSocket integration flows, metrics collection, and the health/metrics endpoints. Integration tests use real WebSocket connections, not mocks.
 
 Client tests cover the React components and all four custom hooks using React Testing Library.
 
