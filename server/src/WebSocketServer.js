@@ -8,6 +8,9 @@ const { BasicStrategyAdvisor } = require('./domain/BasicStrategyAdvisor');
 const { BettingService } = require('./domain/BettingService');
 const { registry } = require('./domain/VariantRegistry');
 
+// Keep in sync with the maxLength of the name input in client/src/components/LobbyScreen.jsx.
+const MAX_NAME_LENGTH = 20;
+
 // Returns a Down Under Blackjack context note for the hint reasoning.
 // Describes the known hole card tier and the resulting dealer total range.
 // Returns '' for all other variants (holeCardTier is null).
@@ -234,7 +237,7 @@ class WebSocketServer {
       if (v) table.setVariant(v);
     }
 
-    const player = new Player(name.trim());
+    const player = new Player(name.trim().slice(0, MAX_NAME_LENGTH).trim());
     const seat = table.addPlayer(player);
     if (seat === null) {
       return this._tm.send(socket, 'TABLE_FULL', { message: 'Table is full.' });
@@ -1314,4 +1317,4 @@ class WebSocketServer {
   get clients() { return this._wss?.clients; }
 }
 
-module.exports = { WebSocketServer };
+module.exports = { WebSocketServer, MAX_NAME_LENGTH };

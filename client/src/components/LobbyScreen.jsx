@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { TableCard } from './TableCard';
 
+// Keep in sync with MAX_NAME_LENGTH in server/src/WebSocketServer.js (the server enforces it).
+const MAX_NAME_LENGTH = 20;
+
 export function LobbyScreen({ tableInfo, tableInfoError, connected, joinError, onJoin, onRefresh }) {
   const [name, setName] = useState('');
   const [selectedVariant, setSelectedVariant] = useState('');
@@ -91,7 +94,7 @@ export function LobbyScreen({ tableInfo, tableInfoError, connected, joinError, o
             placeholder="Enter your name"
             value={name}
             onChange={e => setName(e.target.value)}
-            maxLength={20}
+            maxLength={MAX_NAME_LENGTH}
             autoFocus
             style={inputStyle}
           />
