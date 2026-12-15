@@ -11,9 +11,9 @@ A real-time multiplayer blackjack game built with Node.js and React. Supports up
 ## Inspiration
 Over spring break this year, while at a laundromat waiting for our clothes to dry, we used our pile of quarters and deck of cards and taught my two nephews basic blackjack. The younger one seemed especially interested in the strategy and always wanted to understand what was the right thing to do for each hand. I thought it would be really fun to create a game that he could play with the family and would help him learn and understand the strategy.
 
-I've always really enjoyed playing blackjack and enjoy watching and playing the new variants when we see a new table in Las Vegas. I knew I wanted to include some of the variants that I always thought were the most fun. My favorite so far are Double Down Madness and Blackjack Down Under.
+I've always really enjoyed playing blackjack and enjoy watching and playing the new variants when we see a new table in Las Vegas. I knew I wanted to include some of the variants that I always thought were the most fun. My favorites so far are Double Down Madness and Blackjack Down Under.
 
-I also thought it would be interesting to include the current Hi-Lo count (a running ratio of high to low cards remaining in the shoe) so I could compare how well I was performing with the current favorability of the remaining shoe.
+I also thought it would be interesting to include the current Hi-Lo count (a running tally that rises as low cards are dealt and falls as high cards are dealt, plus the true count per deck remaining) so I could compare how well I was performing with the current favorability of the remaining shoe.
 
 This project started with the following prompt to Claude.
 ```
@@ -33,7 +33,7 @@ After clarifying a few design decisions, we created the plan in [`steps.txt`](./
 
 After I was happy with the initial version, I set up the CI/CD pipeline complete with linting, testing, and automatic Render deployments. I've added several more variants, a play-by-play decision correctness display, and a chat window for participants. New features were always added on feature branches, tested, and then merged when ready. I even had Claude auto-generate PlantUML design documentation. It has been a fun little project and a nice chance to practice AI software development with a game that I find enjoyable. 
 
-If you are a blackjack expert, you may notice that the variants have been slightly simplified. There is no surrender (I never surrender!), no insurance, and the blackjack payout is always 3:2 (except in switch where it is 1:1 and that is a core part of the variant). I had to hand write the strategy tables for each variant (Claude does not read them well from Wizard of Odds and other game info websites). 
+If you are a blackjack expert, you may notice that the variants have been slightly simplified. There is no surrender (I never surrender!), no insurance, and the blackjack payout is always 3:2 (except in switch where it is 1:1 and that is a core part of the variant). I had to hand-write the strategy tables for each variant (Claude does not read them well from Wizard of Odds and other game info websites). 
 
 ---
 
@@ -41,7 +41,7 @@ If you are a blackjack expert, you may notice that the variants have been slight
 
 | Layer | Technology |
 |---|---|
-| Backend | Node.js, Express, `ws` (WebSockets) |
+| Backend | Node.js (built-in `http`), `ws` (WebSockets) |
 | Frontend | React 19, Vite 8 |
 | Database | SQLite (metrics only) |
 | Testing | Jest, React Testing Library |
@@ -78,7 +78,7 @@ If you are a blackjack expert, you may notice that the variants have been slight
 
 The codebase follows **SOLID** object-oriented design throughout.
 
-**Single Responsibility** — Every class owns exactly one concept. `Shoe` manages card supply. `BettingService` handles chip math. `WebSocketServer` only routes messages — no game logic.
+**Single Responsibility** — Every class owns exactly one concept. `Shoe` manages card supply. `BettingService` handles chip math. `WebSocketServer` handles messaging, round orchestration and timers; card rules, payouts and strategy live in the domain layer.
 
 **Open/Closed** — New game variants are added by implementing `IGameVariant`, never by modifying core classes (`GameRound`, `Shoe`, `Player`). The `VariantRegistry` maps variant names to instances at runtime.
 
@@ -94,7 +94,7 @@ The codebase follows **SOLID** object-oriented design throughout.
 
 **`Table` is the aggregate root.** It holds all player seats, the dealer, the shared Shoe, and the active round. `TableManager` is the only class that touches WebSocket connections; it never contains game logic.
 
-**`WebSocketServer` contains zero game logic.** All decisions live in the domain layer. The server is purely a message router.
+**`WebSocketServer` handles messaging, round orchestration and timers; card rules, payouts and strategy live in the domain layer.**
 
 **Basic Strategy is a lookup table, not algorithmic.** This guarantees correctness and makes it auditable against published charts.
 
@@ -155,7 +155,7 @@ The smoke test script (`server/scripts/smoke-test.js`) runs against the live env
 
 Server tests cover domain logic (Card, Shoe, Hand, Dealer, GameRound, BettingService), all variants and their strategy advisors, multiplayer turn order and inactivity, WebSocket integration flows, metrics collection, and the health/metrics endpoints. Integration tests use real WebSocket connections, not mocks.
 
-Client tests cover every React component and all four custom hooks using React Testing Library.
+Client tests cover the React components and all four custom hooks using React Testing Library.
 
 ---
 
@@ -178,6 +178,8 @@ The application was built incrementally across 7 phases, each with a defined goa
 ## Observability
 
 The server exposes a `GET /metrics` endpoint backed by a SQLite `MetricsStore`. `MetricsCollector` hooks into the game and connection lifecycle to record active connections, rounds played, hands dealt, and hourly activity.
+
+**Metrics persistence:** On Render's free tier the disk is ephemeral, so metrics reset on each deploy or spin-down. A persistent disk or hosted database would be needed to keep long-term history (see ADR-14).
 
 The client includes a **Dashboard** page with a `HealthPanel`, `ActivityPanel` (recharts bar chart of hourly activity), and `PlayerStatsPanel`, all backed by the `/metrics` endpoint via a `useDashboardMetrics` hook. A live/reconnecting footer indicator shows WebSocket connection status.
 
