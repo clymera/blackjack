@@ -33,7 +33,7 @@ After clarifying a few design decisions, we created the plan in [`steps.txt`](./
 
 After I was happy with the initial version, I set up the CI/CD pipeline complete with linting, testing, and automatic Render deployments. I've added several more variants, a play-by-play decision correctness display, and a chat window for participants. New features were always added on feature branches, tested, and then merged when ready. I even had Claude auto-generate PlantUML design documentation. It has been a fun little project and a nice chance to practice AI software development with a game that I find enjoyable. 
 
-If you are a blackjack expert, you may notice that the variants have been slightly simplified. There is no surrender (I never surrender!), no insurance, and the blackjack payout is always 3:2 (except in switch where it is 1:1 and that is a core part of the variant). I had to hand-write the strategy tables for each variant (Claude does not read them well from Wizard of Odds and other game info websites). 
+If you are a blackjack expert, you may notice that the variants have been slightly simplified. There is no surrender (I never surrender!), no insurance, and blackjack pays 3:2 (except in Blackjack Switch and after a zap in Zappit, where it pays 1:1 — a core part of those variants). I had to hand-write the strategy tables for each variant (Claude does not read them well from Wizard of Odds and other game info websites). 
 
 ---
 
@@ -60,16 +60,23 @@ If you are a blackjack expert, you may notice that the variants have been slight
 │   ├── workflows/       ci.yml, deploy-staging.yml, deploy-prod.yml
 │   └── dependabot.yml
 ├── diagrams/            PlantUML design docs (server, client, deployment)
+├── docs/
+│   ├── plans/           Original feature plans (CI/CD, dashboard, Down Under)
+│   └── strategy/        Hand-written strategy tables per variant
 ├── server/
+│   ├── scripts/         smoke-test.js (post-deploy check)
 │   └── src/
 │       ├── domain/      Core game logic (Card, Shoe, Hand, Table, variants, advisors)
 │       ├── metrics/     MetricsStore (SQLite) + MetricsCollector
 │       └── __tests__/   Jest tests
-└── client/
-    └── src/
-        ├── components/  React components
-        ├── hooks/       useWebSocket, useGameState, useDashboardMetrics, useIsMobile
-        └── __tests__/   Jest + React Testing Library tests
+├── client/
+│   └── src/
+│       ├── components/  React components
+│       ├── hooks/       useWebSocket, useGameState, useDashboardMetrics, useIsMobile
+│       └── __tests__/   Jest + React Testing Library tests
+├── architecture-decisions.md   Architecture decision records (ADRs)
+├── render.yaml          Render service configuration (production)
+└── steps.txt            Original step-by-step build plan
 ```
 
 ---
@@ -80,21 +87,19 @@ The codebase follows **SOLID** object-oriented design throughout.
 
 **Single Responsibility** — Every class owns exactly one concept. `Shoe` manages card supply. `BettingService` handles chip math. `WebSocketServer` handles messaging, round orchestration and timers; card rules, payouts and strategy live in the domain layer.
 
-**Open/Closed** — New game variants are added by implementing `IGameVariant`, never by modifying core classes (`GameRound`, `Shoe`, `Player`). The `VariantRegistry` maps variant names to instances at runtime.
+**Open/Closed** — New game variants are added by implementing `IGameVariant`, never by modifying core classes (`Table`, `Shoe`, `Player`). The `VariantRegistry` maps variant names to instances at runtime.
 
 **Liskov Substitution** — Any `IGameVariant` can replace `StandardVariant`. Any `IStrategyAdvisor` can be swapped into the hint system without breaking anything.
 
 **Interface Segregation** — `IStrategyAdvisor` exposes only `getRecommendation()`. `IGameVariant` exposes only variant-specific hooks. No fat base classes.
 
-**Dependency Inversion** — `GameRound` and `Table` depend on injected abstractions. The `Shoe` is always injected — never instantiated inside game classes. This makes tests deterministic.
+**Dependency Inversion** — `Table` depends on injected abstractions. The `Shoe` is always injected — never instantiated inside game classes. This makes tests deterministic.
 
 ### Key Design Decisions
 
 **One shared Shoe per table.** A single `Shoe` services all players. It is configured at server startup via `--decks` and `--reshuffle-threshold` CLI args, injected into the game, and is the *only* class that deals cards. Reshuffle never interrupts a round — it is checked after cards are returned post-round.
 
 **`Table` is the aggregate root.** It holds all player seats, the dealer, the shared Shoe, and the active round. `TableManager` is the only class that touches WebSocket connections; it never contains game logic.
-
-**`WebSocketServer` handles messaging, round orchestration and timers; card rules, payouts and strategy live in the domain layer.**
 
 **Basic Strategy is a lookup table, not algorithmic.** This guarantees correctness and makes it auditable against published charts.
 
@@ -110,7 +115,7 @@ Variants are pluggable via the `IGameVariant` interface. Each supplies its own r
 | **Free Bet** | Doubles and splits on qualifying hands cost no chips |
 | **Blackjack Switch** | Dealt two hands; may swap second cards between them |
 | **Double Down Madness** | Double down allowed on any number of cards, not just the first two |
-| **Down Under** | Dealer's hole card tier (low/medium/high) is revealed before you act |
+| **Down Under** | Dealer's hole card tier (small/medium/high) is revealed before you act |
 | **Zappit** | May discard and redraw a hard 15–18 before the dealer peeks |
 | **Zombie** | Busts vs. dealer 7–A are "boxed" and win back if the dealer busts with 23+; dealer 22 pushes all standing hands |
 
@@ -153,7 +158,7 @@ The smoke test script (`server/scripts/smoke-test.js`) runs against the live env
 
 ## Testing
 
-Server tests cover domain logic (Card, Shoe, Hand, Dealer, GameRound, BettingService), all variants and their strategy advisors, multiplayer turn order and inactivity, WebSocket integration flows, metrics collection, and the health/metrics endpoints. Integration tests use real WebSocket connections, not mocks.
+Server tests cover domain logic (Card, Shoe, Hand, Dealer, BettingService), all variants and their strategy advisors, multiplayer turn order and inactivity, WebSocket integration flows, metrics collection, and the health/metrics endpoints. Integration tests use real WebSocket connections, not mocks.
 
 Client tests cover the React components and all four custom hooks using React Testing Library.
 
@@ -225,4 +230,4 @@ node server/src/index.js --decks 4 --reshuffle-threshold 0.6
 
 ---
 
-Deployment is managed via [`render.yaml`](./render.yaml). The CI/CD pipeline plan and all Render setup steps are documented in [`docs/plans/cicd-plan.txt`](./docs/plans/cicd-plan.txt).
+[`render.yaml`](./render.yaml) documents the production service configuration; the staging services use the same settings on the `dev` branch. The CI/CD pipeline plan and all Render setup steps are documented in [`docs/plans/cicd-plan.txt`](./docs/plans/cicd-plan.txt).

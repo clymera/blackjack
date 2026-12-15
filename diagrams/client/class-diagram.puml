@@ -31,6 +31,7 @@ package "Hooks" {
     returns: placeBet(amount)
     returns: hit() / stand() / doubleDown() / split()
     returns: switchCards() / keepCards()
+    returns: zap() / declineZap()
     returns: requestHint() / requestSwitchHint()
     returns: newRound() / leaveTable() / goBack()
     returns: sendChat(message)
@@ -42,14 +43,37 @@ package "Hooks" {
   class useIsMobile <<hook>> {
     returns: boolean (window width < 768px)
   }
+
+  class useDashboardMetrics <<hook>> {
+    returns: metrics : {health, activity, players}
+    returns: isLoading : boolean
+    returns: lastUpdatedAt : Date
+    returns: connected : boolean
+    --
+    - fetches GET /metrics once on mount
+    - merges live METRICS_UPDATE events
+  }
+  useDashboardMetrics ..> useWebSocket : uses
 }
 
 package "App" {
   class App <<component>> {
-    - showCardCount : boolean
+    BrowserRouter with routes:
+    "/" → GameApp
+    "/dashboard" → DashboardPage
   }
-  App ..> useGameState : uses
-  App ..> useIsMobile : (via GameTable)
+  class AppHeader <<component>> {
+    "Dashboard ↗" link (new tab);\nhidden on /dashboard
+  }
+  class GameApp <<component>> {
+    - showCardCount : boolean
+    --
+    renders LobbyScreen or GameTable\nbased on screen from useGameState
+  }
+  App o-- AppHeader
+  App o-- GameApp : route "/"
+  GameApp ..> useGameState : uses
+  GameApp ..> useIsMobile : (via GameTable)
 }
 
 package "Lobby" {
@@ -66,17 +90,7 @@ package "Lobby" {
   }
   LobbyScreen o-- TableCard
 }
-App ..> LobbyScreen : renders when\nscreen === 'lobby'
-
-package "JoinScreen (currently unused)" {
-  class JoinScreen <<component>> #line.dashed {
-  }
-  note bottom of JoinScreen
-    Not imported by App.jsx or LobbyScreen —
-    dead code as of this writing (only
-    referenced by its own test file).
-  end note
-}
+GameApp ..> LobbyScreen : renders when\nscreen === 'lobby'
 
 package "GameTable" {
   class GameTable <<component>> {
@@ -177,6 +191,34 @@ package "GameTable" {
   ResultBanner o-- FeedbackPanel
   ResultBanner o-- BetDisplay
 }
-App ..> GameTable : renders when\nscreen === 'game'
+GameApp ..> GameTable : renders when\nscreen === 'game'
+
+package "Dashboard" {
+  class DashboardPage <<component>> {
+    route: /dashboard (public)
+    --
+    - QuickStat, EnvironmentBadge (local)
+    - live/reconnecting indicator
+  }
+  class HealthPanel <<component>> {
+    props: health {uptime, memoryUsedMB, activeConnections,\nenvironment, serverVersion, lastRestartAt}
+  }
+  class ActivityPanel <<component>> {
+    props: activity {hourlyRoundCounts, variantBreakdown,\npeakConcurrentPlayers, averageRoundDuration, ...}
+    --
+    recharts bar chart of hourly activity
+  }
+  class PlayerStatsPanel <<component>> {
+    props: players[]
+    --
+    - search, sortKey, sortDir, expanded
+    sortable table (players with 5+ hands)
+  }
+  DashboardPage o-- HealthPanel
+  DashboardPage o-- ActivityPanel
+  DashboardPage o-- PlayerStatsPanel
+}
+App o-- DashboardPage : route "/dashboard"
+DashboardPage ..> useDashboardMetrics : uses
 
 @enduml
