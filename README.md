@@ -179,6 +179,8 @@ The application was built incrementally across 7 phases, each with a defined goa
 
 The server exposes a `GET /metrics` endpoint backed by a SQLite `MetricsStore`. `MetricsCollector` hooks into the game and connection lifecycle to record active connections, rounds played, hands dealt, and hourly activity.
 
+**Metrics persistence:** On Render's free tier the disk is ephemeral, so metrics reset on each deploy or spin-down. A persistent disk or hosted database would be needed to keep long-term history (see ADR-14).
+
 The client includes a **Dashboard** page with a `HealthPanel`, `ActivityPanel` (recharts bar chart of hourly activity), and `PlayerStatsPanel`, all backed by the `/metrics` endpoint via a `useDashboardMetrics` hook. A live/reconnecting footer indicator shows WebSocket connection status.
 
 ---
