@@ -142,7 +142,7 @@ jobs:
               '',
               'CI checks: Lint ✓ &nbsp; Tests ✓ &nbsp; Build ✓',
               '',
-              '_Render will also post the confirmed preview URL as a separate comment once its build completes._',
+              '_Render builds a preview only when this PR changes files in `client/`; when it does, it appears under **Deployments** in this PR\'s timeline._',
             ].join('\n');
 
             // Update existing comment on re-runs rather than posting a new one.
