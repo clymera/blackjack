@@ -132,7 +132,7 @@ A record of the major technical decisions for this project, who made them, and w
 - **Status:** Accepted
 - **Decided by:** Project owner chose historical persistence; SQLite recommended during planning
 - **Rationale:** Real queries, atomic writes, and no extra Render service. A JSON file would risk corruption from concurrent writes.
-- **Trade-offs:** On the free tier, data survives restarts but may be lost if the instance is replaced. Upgrade paths are Render's persistent disk or a hosted service such as Turso.
+- **Trade-offs:** On Render's free tier the disk is ephemeral, so metrics reset on each deploy or spin-down. Keeping long-term history would need a persistent disk or a hosted database (for example Turso).
 
 ## ADR-15: Public dashboard as a route in the existing React app
 
