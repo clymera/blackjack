@@ -11,6 +11,10 @@ const { registry } = require('./domain/VariantRegistry');
 // Keep in sync with the maxLength of the name input in client/src/components/LobbyScreen.jsx.
 const MAX_NAME_LENGTH = 20;
 
+// Largest incoming WebSocket message accepted (ws defaults to 100 MB). Oversized
+// messages make ws close the connection with code 1009.
+const MAX_PAYLOAD_BYTES = 16 * 1024;
+
 // Returns a Down Under Blackjack context note for the hint reasoning.
 // Describes the known hole card tier and the resulting dealer total range.
 // Returns '' for all other variants (holeCardTier is null).
@@ -81,7 +85,7 @@ class WebSocketServer {
     // Idle hold deadlines: seat → UTC ms when the idle hold expires (sent to clients)
     this._idleHoldDeadlines = new Map();
 
-    this._wss = new ws.WebSocketServer({ server: httpServer });
+    this._wss = new ws.WebSocketServer({ server: httpServer, maxPayload: MAX_PAYLOAD_BYTES });
     this._metrics?.setWss(this._wss);
     this._wss.on('connection', (socket) => this._onConnection(socket));
 
@@ -99,6 +103,10 @@ class WebSocketServer {
     socket.on('pong', () => { socket.isAlive = true; });
     socket.on('message', (data) => this._onMessage(socket, data));
     socket.on('close', () => this._onDisconnect(socket));
+    // ws emits 'error' for protocol violations such as an oversized message
+    // (code 1009) and then closes the connection itself. Without a listener
+    // Node rethrows it as an uncaught exception and kills the whole server.
+    socket.on('error', () => {});
   }
 
   _onMessage(socket, data) {
@@ -1317,4 +1325,4 @@ class WebSocketServer {
   get clients() { return this._wss?.clients; }
 }
 
-module.exports = { WebSocketServer, MAX_NAME_LENGTH };
+module.exports = { WebSocketServer, MAX_NAME_LENGTH, MAX_PAYLOAD_BYTES };
