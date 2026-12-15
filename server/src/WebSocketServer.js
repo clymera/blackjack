@@ -508,6 +508,10 @@ class WebSocketServer {
       });
     }
 
+    if (!Number.isInteger(amount) || amount <= 0) {
+      return this._tm.sendError(socket, 'Bet must be a positive whole number.');
+    }
+
     const player = table.getPlayer(seat);
     try {
       this._betting.placeBet(player, amount);
