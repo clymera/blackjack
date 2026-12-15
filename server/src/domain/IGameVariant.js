@@ -90,12 +90,6 @@ class IGameVariant {
   // for the new hand). Default: never free.
   isFreeSplit(_hand) { return false; }
 
-  // Return any extra actions available to the player beyond hit/stand/double/split.
-  getSpecialActions(_hand, _gameState) { return []; }
-
-  // Apply a special action returned by getSpecialActions.
-  applySpecialAction(_action, _table, _seat) {}
-
   // Return a custom IStrategyAdvisor for this variant, or null to use the default.
   // holeCardTier is passed by Down Under; other variants ignore it.
   getAdvisor(_holeCardTier) { return null; }

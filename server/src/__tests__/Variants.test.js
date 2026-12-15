@@ -96,10 +96,6 @@ describe('IGameVariant — base class', () => {
     expect(new IGameVariant().canSplit(makeHand('8', '8'))).toBe(true);
   });
 
-  test('getSpecialActions returns empty array', () => {
-    expect(new IGameVariant().getSpecialActions(null, null)).toEqual([]);
-  });
-
   test('getAdvisor returns null', () => {
     expect(new IGameVariant().getAdvisor()).toBeNull();
   });
