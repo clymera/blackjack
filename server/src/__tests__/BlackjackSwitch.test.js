@@ -328,30 +328,10 @@ describe('BlackjackSwitchStrategyAdvisor.getSwitchRecommendation', () => {
   });
 
   it('recommends switch when switched is better', () => {
-    // hand0: 8+6=14 (hard 14 vs dealer 7 → value=0), hand1: 9+A=soft 20 (SV_20[idx5]=3)
-    // keep: 0+3=3
-    // switched: hand0=8+A=soft 19 (SV_19[5]=3), hand1=9+6=15 (value=0)
-    // switch=3+0=3 → tie, not useful. Let me try:
-    // hand0: K+5=15 (hard 15 vs A → value=0), hand1: 9+6=15 (hard 15 → value=0)
-    // keep: 0+0=0
-    // switched: hand0=K+6=16 (value=0), hand1=9+5=14 (value=0) → still tie
-    // Try: hand0: 5+4=9 (value=1 vs any), hand1: K+2=12 (value=0 vs any)
-    // keep: 1+0=1
-    // switched: hand0=5+2=7 (value=1), hand1=K+4=14 (value=0 since hard 12-17=0)
-    // switch=1+0=1 → tie again
-    // Try: hand0: K+3=13 (value=0), hand1: A+6=soft 17 (value=1, soft 13-17)
-    // keep: 0+1=1
-    // switched: hand0=K+6=16 (value=0), hand1=A+3=soft 14 (value=1)
-    // switch=0+1=1 → tie
-    // Try: hand0: 6+5=11 (value=2), hand1: 8+K=18 (SV_18 vs dealer 7/idx5=2)
-    // keep: 2+2=4
-    // switched: hand0=6+K=16 (value=0), hand1=8+5=13 (value=0)
-    // switch=0+0=0 < 4 → keep wins. Not what we want.
-    // Try a clear switch case:
-    // hand0: K+8=18 vs dealer 7 (SV_18[5]=2), hand1: A+9=soft 20 vs dealer 7 (SV_20[5]=3)
-    // keep: 2+3=5
-    // switched: hand0=K+9=19 (SV_19[5]=3), hand1=A+8=soft 19 (SV_19[5]=3)
-    // switch=3+3=6 > 5 → switch wins!
+    // Dealer 7. hand0: K+8 = 18 (SV_18[5]=2), hand1: A+9 = soft 20 (SV_20[5]=3).
+    // Keep: 2+3 = 5.
+    // Switching the 8 and 9 gives hand0: K+9 = 19 (SV_19[5]=3) and
+    // hand1: A+8 = soft 19 (SV_19[5]=3), so Switch: 3+3 = 6 > 5 → switch wins.
     const h0 = makeHand('K', '8');
     const h1 = makeHand('A', '9');
     const { action, reasoning } = adv.getSwitchRecommendation(h0, h1, card('7'));
