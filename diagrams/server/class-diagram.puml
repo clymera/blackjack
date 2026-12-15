@@ -205,6 +205,13 @@ package "Domain — Variants" {
   class DownUnderVariant
   class DoubleDownMadnessVariant
   class FreeBetVariant
+  class ZappitVariant {
+    + requiresZapPhase() : boolean
+    + canZap(hand) : boolean
+  }
+  class ZombieVariant {
+    + isBoxedBust(dealerUpCard) : boolean
+  }
 
   class VariantRegistry {
     --
@@ -217,6 +224,8 @@ package "Domain — Variants" {
   IGameVariant <|.. DownUnderVariant
   IGameVariant <|.. DoubleDownMadnessVariant
   IGameVariant <|.. FreeBetVariant
+  IGameVariant <|.. ZappitVariant
+  IGameVariant <|.. ZombieVariant
   VariantRegistry o-- "*" IGameVariant : registers
 }
 
@@ -237,14 +246,66 @@ package "Domain — Strategy Advice" {
     + getRecommendation(hand, dealerUpCard, isFreeHand) : string
   }
   class DoubleDownMadnessAdvisor
+  class ZappitStrategyAdvisor {
+    + getRecommendation(hand, dealerUpCard, canZap) : string
+    + getActionLabel(hand, dealerUpCard, canZap) : string
+  }
+  class ZombieStrategyAdvisor
 
   IStrategyAdvisor <|.. BasicStrategyAdvisor
   IStrategyAdvisor <|.. BlackjackSwitchStrategyAdvisor
   IStrategyAdvisor <|.. DownUnderStrategyAdvisor
   IStrategyAdvisor <|.. FreeBetStrategyAdvisor
   IStrategyAdvisor <|.. DoubleDownMadnessAdvisor
+  IStrategyAdvisor <|.. ZappitStrategyAdvisor
+  IStrategyAdvisor <|.. ZombieStrategyAdvisor
 
   IGameVariant ..> IStrategyAdvisor : getAdvisor() returns
+}
+
+package "Configuration" {
+  class ServerConfig {
+    + {static} parse(argv, env) : {numDecks, reshuffleThreshold, port}
+  }
+  note right of ServerConfig
+    CLI args override env vars (DECKS,
+    RESHUFFLE_THRESHOLD, PORT), which
+    override defaults. Result is frozen.
+  end note
+}
+
+package "Metrics" {
+  class MetricsStore {
+    - _db : better-sqlite3 Database
+    --
+    + initialize() : MetricsStore
+    + recordRound(round)
+    + upsertPlayerStats(name, statsData)
+    + recordServerEvent(type, value)
+    + getRoundsSince(isoTimestamp)
+    + getPlayerStats(name)
+    + getAllPlayerStats()
+    + getAggregates()
+    + close()
+  }
+
+  class MetricsCollector {
+    - _store : MetricsStore
+    - _wss : ws.WebSocketServer
+    - _currentActivePlayers : int
+    - _peakConcurrentPlayers : int
+    --
+    + onServerStart()
+    + onPlayerConnected(name)
+    + onPlayerDisconnected(name)
+    + onRoundCompleted(summary)
+    + onPlayerHandCompleted(name, handSummary)
+    + getHealthSnapshot()
+    + getFullMetrics()
+    + broadcastMetricsUpdate()
+  }
+
+  MetricsCollector "1" o-- "1" MetricsStore : persists to
 }
 
 class BettingService {
@@ -262,6 +323,8 @@ WebSocketServer "1" *-- "1" TableManager
 WebSocketServer ..> BettingService : uses
 WebSocketServer ..> BasicStrategyAdvisor : default hint advisor
 TableManager "1" *-- "1" Table
+WebSocketServer ..> MetricsCollector : optional, injected\nreports connections and completed rounds
+ServerConfig ..> GameRuleSet : numDecks, reshuffleThreshold\nfeed the rule set and shoe (via index.js)
 
 Table "1" *-- "1" Dealer
 Table "1" *-- "1" Shoe

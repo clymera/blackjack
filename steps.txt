@@ -1,3 +1,7 @@
+NOTE: This is the original plan written before implementation. The built system
+may differ in details. See README.md and the source code for the current state.
+--------------------------------------------------------------------------------
+
 ================================================================================
   BLACKJACK — INCREMENTAL BUILD PLAN
   Stack: JavaScript · Express · React · WebSockets · Jest

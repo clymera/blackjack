@@ -24,7 +24,7 @@ plantuml -tpng diagrams/server/class-diagram.puml
 
 | File | Covers |
 |---|---|
-| `class-diagram.puml` | Domain model (`Table`, `Player`, `Hand`, `Shoe`, variants, strategy advisors), plus `WebSocketServer`/`TableManager` |
+| `class-diagram.puml` | Domain model (`Table`, `Player`, `Hand`, `Shoe`, variants, strategy advisors), plus `WebSocketServer`/`TableManager`, `ServerConfig`, and the metrics classes (`MetricsCollector`, `MetricsStore`) |
 | `state-diagram-table-phase.puml` | `Table.phase` state machine (`WAITING → BETTING → PLAYING → ROUND_RESULT`), including the Blackjack Switch decision as a nested sub-state |
 | `state-diagram-player-connection.puml` | Per-seat connection lifecycle (connected/disconnected, active/inactive) and the independent timers that govern each |
 | `activity-diagram-round-lifecycle.puml` | One full round from `WAITING` through betting, playing, dealer settlement, and back to betting |
@@ -34,7 +34,7 @@ plantuml -tpng diagrams/server/class-diagram.puml
 
 | File | Covers |
 |---|---|
-| `class-diagram.puml` | Component tree and hooks (`useGameState`, `useWebSocket`, `useIsMobile`) — includes a note on `JoinScreen.jsx`, which is currently unused/dead code |
+| `class-diagram.puml` | Component tree and hooks (`useGameState`, `useWebSocket`, `useIsMobile`, `useDashboardMetrics`): the routing shell (`App`, `AppHeader`, `GameApp`), the game components, and the dashboard components (`DashboardPage`, `HealthPanel`, `ActivityPanel`, `PlayerStatsPanel`) |
 | `state-diagram-screen.puml` | The `lobby` / `game` screen state and what drives each transition |
 | `state-diagram-websocket-connection.puml` | `useWebSocket`'s connection lifecycle, including the heartbeat that detects a "zombie" (silently dead) socket |
 | `activity-diagram-user-flow.puml` | End-to-end user journey: join → bet → play → result → next round |

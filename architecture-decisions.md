@@ -67,7 +67,7 @@ A record of the major technical decisions for this project, who made them, and w
   - **Open/Closed:** Rule variations are added through `IGameVariant` and `GameRuleSet` without modifying core classes.
   - **Liskov:** Any variant or strategy advisor can replace another without breaking the table.
   - **Interface Segregation:** `IStrategyAdvisor` exposes only `getRecommendation()`.
-  - **Dependency Inversion:** `Shoe`, variants, advisors, and the metrics collector are injected, never instantiated inside `GameRound` or `Table`.
+  - **Dependency Inversion:** `Shoe`, variants, advisors, and the metrics collector are injected, never instantiated inside `Table`.
 
 ## ADR-07: A single shared Shoe, configured at server startup
 
