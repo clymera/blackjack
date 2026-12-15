@@ -58,8 +58,10 @@ const httpServer = http.createServer((req, res) => {
         },
       }));
     } catch (err) {
+      // Log the real error server-side; don't leak internals to unauthenticated callers.
+      console.error('Health check failed:', err);
       res.writeHead(503, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ status: 'error', message: err.message }));
+      res.end(JSON.stringify({ status: 'error', message: 'Health check failed' }));
     }
   } else if (req.method === 'GET' && req.url === '/metrics') {
     res.writeHead(200, { 'Content-Type': 'application/json' });

@@ -14,6 +14,8 @@ function tempDbPath() {
   return path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'health-check-')), 'metrics.db');
 }
 
+// NOTE: the /health handler below mirrors the one in src/index.js (which starts
+// listening on import and so can't be required here). Keep the two in sync.
 function startServer() {
   return new Promise((resolve) => {
     const ruleSet = new GameRuleSet();
@@ -46,8 +48,9 @@ function startServer() {
             },
           }));
         } catch (err) {
+          console.error('Health check failed:', err);
           res.writeHead(503, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({ status: 'error', message: err.message }));
+          res.end(JSON.stringify({ status: 'error', message: 'Health check failed' }));
         }
       } else {
         res.writeHead(404);
@@ -69,6 +72,41 @@ function get(port, path) {
     }).on('error', reject);
   });
 }
+
+describe('HTTP health check endpoint — failure', () => {
+  let httpServer, port, metricsStore, errorSpy;
+
+  beforeAll(async () => {
+    ({ httpServer, port, metricsStore } = await startServer());
+  });
+
+  afterAll((done) => { metricsStore.close(); httpServer.close(done); });
+
+  beforeEach(() => {
+    errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    jest.spyOn(MetricsCollector.prototype, 'getFullMetrics').mockImplementation(() => {
+      throw new Error('SQLITE_CORRUPT: database disk image is malformed');
+    });
+  });
+
+  afterEach(() => { jest.restoreAllMocks(); });
+
+  test('returns 503 with a generic message, not the underlying error', async () => {
+    const res = await get(port, '/health');
+    expect(res.status).toBe(503);
+    const body = JSON.parse(res.body);
+    expect(body).toEqual({ status: 'error', message: 'Health check failed' });
+    expect(res.body).not.toContain('SQLITE');
+  });
+
+  test('logs the real error with console.error', async () => {
+    await get(port, '/health');
+    expect(errorSpy).toHaveBeenCalledWith(
+      'Health check failed:',
+      expect.objectContaining({ message: expect.stringContaining('SQLITE_CORRUPT') }),
+    );
+  });
+});
 
 describe('HTTP health check endpoint', () => {
   let httpServer, port, metricsStore;
